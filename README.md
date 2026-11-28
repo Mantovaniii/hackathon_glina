@@ -7,7 +7,6 @@ Aplicação web local para o Hacklab Glina 2026. A plataforma usa imagens da Lin
 Requer Node.js 22. O SDK Web oficial da Vapi é empacotado localmente para o navegador.
 
 ```bash
-cd '/home/sagan/Documents/Codex/2026-11-27/s/outputs/Hackathon Damlu'
 cp -n .env.example .env
 # Preencha VAPI_PUBLIC_KEY e VAPI_ASSISTANT_ID com valores públicos de sua conta.
 npm install
