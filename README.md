@@ -7,7 +7,6 @@ Aplicação web local para o Hacklab Glina 2026. Usa o kit oficial da Lina e dad
 Requer Python 3 ou Node.js 22 para os testes. Não há dependências de aplicação.
 
 ```bash
-cd '/home/sagan/Documents/Codex/2026-11-27/s/outputs/Hackathon Damlu'
 npm test
 npm run serve
 ```
