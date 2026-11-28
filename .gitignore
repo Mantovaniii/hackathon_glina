@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+dist/config.js
+dist/testnet-config.js
+dist/market-admin.js
+dist/testnet-market.js
+node_modules/
+*.log
+data/*.json

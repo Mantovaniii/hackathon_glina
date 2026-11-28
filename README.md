@@ -1,43 +1,26 @@
 # Hackathon Damlu
 
-Aplicação web local para o Hacklab Glina 2026. Usa o kit oficial da Lina e dados **inteiramente fictícios**. A interface foi inspirada no tom visual sóbrio da [Glina](https://glina.tech/) e em padrões de clareza de fintechs, sem copiar conteúdo ou código do site.
+Aplicação web local para o Hacklab Glina 2026. A plataforma usa imagens da Lina, conteúdo e dados fictícios, interface PT/EN e apresenta as funções como uma jornada financeira única. A referência de requisitos e lacunas está em [docs/COBERTURA.md](docs/COBERTURA.md).
 
 ## Executar
 
-Requer Python 3 ou Node.js 22 para os testes. Não há dependências de aplicação.
+Requer Node.js 22. O SDK Web oficial da Vapi é empacotado localmente para o navegador.
 
 ```bash
+cd '/home/sagan/Documents/Codex/2026-11-27/s/outputs/Hackathon Damlu'
+cp -n .env.example .env
+# Preencha VAPI_PUBLIC_KEY e VAPI_ASSISTANT_ID com valores públicos de sua conta.
+npm install
+npm run prepare:config
+npm run prepare:trust
 npm test
 npm run serve
 ```
 
-Abra `http://127.0.0.1:4173/` no navegador. O site também pode ser servido por qualquer hospedagem estática a partir de `dist/`.
+Abra `http://127.0.0.1:4173/`. O servidor Node entrega a plataforma e a API local Pix/cota; `dist/` contém a interface estática. O fluxo está descrito em [docs/PIX_COTA.md](docs/PIX_COTA.md). Para publicar a voz configurada, gere `dist/config.js` antes de empacotar; esse arquivo contém somente a chave **pública** e o ID do assistente. `.env` e `dist/config.js` são ignorados pelo Git. A chave privada `TRUST_SIGNING_KEY_PKCS8_BASE64` nunca é publicada; `prepare:trust` assina um registro de demonstração e publica apenas a assinatura e a chave pública. Não use o registro fictício como autenticação de canais reais.
 
-## O que funciona agora
+O botão “Fale com a Lina” inicia a chamada diretamente pelo SDK Web da Vapi. A chamada usa a voz feminina Clara (Vapi V2), apresentação da Lina e perguntas educativas ajustadas ao perfil e ao idioma. Falas finais do usuário transcritas pela Vapi atualizam as métricas por conceito; falas da Lina não pontuam. A conversa ao vivo, a captura da transcrição e a interrupção ainda precisam ser verificadas na conta e nos dispositivos escolhidos. A avaliação automática é indicativa e pode errar. O fluxo Pix/cota usa cobrança, emissão e resgate fictícios persistidos localmente. O mercado em `#market` executa uma simulação local de transferências e ofertas; o contrato equivalente foi testado em EVM local. Veja [docs/MERCADO.md](docs/MERCADO.md). Não movimenta dinheiro nem cria cotas reais.
 
-- **D01:** cinco lições com pré e pós resposta, comparação de pontuação por conceito, variantes de explicação por perfil, diversificação conceitual, ditado quando o navegador oferece SpeechRecognition e leitura por SpeechSynthesis. A classificação por palavras reconhecidas é demonstrativa e pode errar; exige validação com três pessoas externas.
-- **D02:** simulador determinístico de BRL para USD e cotas; IOF, spread, taxa fixa, arredondamento, residual e recibo; cenários A/B reproduzem 197 e 179 cotas para R$ 10.200; Lina textual explica as linhas.
-- **D03:** 12 meses de extratos sintéticos para três perfis, fechamentos mensais e continuidade entre meses, patrimônio BRL/USD, perdas explícitas, efeitos separados e perguntas sobre saldo, rendimento ajustado por fluxos e taxas com IDs das linhas de origem. O assistente se abstém quando falta dado.
-- **D04–D10:** telas e regras locais testadas para checklist cadastral, projeção de eventos finalizados, percentuais e bloqueio de sucessão, FAQ com abstenção, estados de Pix simulado, elegibilidade de transferência e correspondência exata de canal. São demonstrações sem decisão de identidade, pagamento, emissão, liquidação ou verificação real.
-- Interface em português e inglês, responsiva, com as dez poses da Lina convertidas do kit PNG para WebP transparente.
+## Verificação
 
-## Voz com Vapi
-
-O botão de conversa ao vivo fica desativado até o time configurar `dist/config.js` com **chave pública** e `assistantId`. Nunca incluir chave privada. Ao iniciar, a interface pede consentimento e carrega o widget oficial da Vapi. Essa integração **não foi testada em uma conta Vapi** e não há garantia de full duplex, transcrição correta ou custo até o spike com credenciais, idiomas e dispositivos reais. O modo textual e o ditado do navegador permanecem disponíveis. A transcrição de ditado não é armazenada; a avaliação usa apenas a resposta confirmada pelo usuário.
-
-## Lacunas para submissão avançada
-
-| Desafio | Próximo marco necessário |
-|---|---|
-| D01 | Vapi configurada e validada; interrupção real, métrica de aprendizagem com avaliação robusta; teste com três pessoas. |
-| D02 | KYC fictício completo e checklist; comparação lado a lado, planilha independente e validação com iniciante. |
-| D03 | Motor financeiro e autorização por usuário no backend; painel de assessor/gestor; teste com três pessoas. |
-| D04 | Formulário persistente, validações CPF/CEP/datas com dados inventados, cofre e revisão humana. |
-| D05 | Carteira controlada pelo usuário, contratos e indexador em testnet autorizada. |
-| D06 | Workflow versionado, guardiões 2/3, contestação e revisão humana durável. |
-| D07 | Corpus aprovado e versionado, recuperação com fontes, abstenção testada. |
-| D08 | Pix fictício com webhook assinado, idempotência, ledger, testnet e recibo final. |
-| D09 | Contrato permissionado, ofertas, assinatura e liquidação testnet com guardas. |
-| D10 | Registro assinado de canais, preview de transação e laboratório defensivo autorizado. |
-
-Documentos de origem preservados em [`docs/contexto/`](docs/contexto/). Plano incremental em [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md). Nenhuma etapa do protótipo movimenta fundos ou usa dados pessoais reais.
+`npm test` executa testes de cálculo financeiro, extratos, aprendizagem, políticas, regras, assinatura e contratos em EVM local. A matriz em [docs/COBERTURA.md](docs/COBERTURA.md) distingue o que está implementado do que exige rede de teste, serviço externo ou teste com pessoas. `npm run compile:contract` compila os contratos. Para implantar o mercado pela carteira operadora sem exportar chave privada, use `/testnet-setup.html` no navegador com MetaMask; a operação depende da assinatura do titular e ainda não foi executada. Após a implantação, `/testnet-market.html` permite aprovar carteiras e negociar moedas fictícias diretamente no contrato de Sepolia. `npm run deploy:testnet` é um script separado do contrato de cotas e exige chave local do implantador em `.env`. Documentos de origem estão em [docs/contexto](docs/contexto).
