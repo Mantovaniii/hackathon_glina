@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#173b3d"><title>Damlu · Operação de testnet</title>
+<link rel="stylesheet" href="./styles.css"><style>body{background:#f4f6f3}.operator-wrap{max-width:760px;margin:5vh auto;padding:22px}.operator-wrap .surface{margin:18px 0}.operator-wrap pre{white-space:pre-wrap;word-break:break-word}.operator-wrap .button-row{margin-top:18px}</style>
+</head><body><main class="operator-wrap"><a href="./#market">← Voltar à plataforma</a><div class="eyebrow" style="margin-top:25px">OPERAÇÃO DE TESTNET</div><h1>Implantar mercado fictício</h1><p>Esta página é para a carteira operadora. A MetaMask exibirá a transação antes de você decidir assiná-la. Apenas Sepolia e ETH de teste são aceitos.</p>
+<div class="surface"><h2>Conferência</h2><p>Rede: Ethereum Sepolia · Chain ID <b id="chain"></b></p><p>Carteira operadora: <code id="operator"></code></p><p>O código do contrato é público; nenhuma chave privada sai da MetaMask.</p><div class="button-row"><button class="btn outline" id="connect">Conectar MetaMask</button><button class="btn" id="deploy" disabled>Revisar implantação na MetaMask</button></div></div>
+<div class="surface"><h2>Resultado</h2><p id="status" role="status">Conecte a carteira para começar.</p><p id="result"></p></div>
+<div class="surface"><h3>Depois da implantação</h3><p>O endereço e a transação ficam visíveis no explorador. A implantação isolada não emite moedas nem configura carteiras de exemplo.</p><a href="./testnet-market.html">Abrir mercado em Sepolia →</a></div></main>
+<script src="./testnet-config.js"></script><script type="module" src="./market-admin.js"></script></body></html>

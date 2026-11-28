@@ -1,0 +1,23 @@
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {JsonRpcProvider,Wallet,Contract,getAddress} from 'ethers';
+import {publishReserveSnapshot} from '../server/reserve-attestor.mjs';
+
+const root=resolve(import.meta.dirname,'..');
+const values=Object.fromEntries(readFileSync(resolve(root,'.env'),'utf8').split(/\r?\n/).map(line=>line.match(/^([A-Z][A-Z0-9_]*)=(.*)$/)).filter(Boolean).map(match=>[match[1],match[2].trim()]));
+const get=name=>process.env[name]||values[name];
+const chainId=Number(get('TESTNET_CHAIN_ID'));
+const address=get('TESTNET_MARKET_CONTRACT');
+const key=get('TESTNET_ATTESTOR_PRIVATE_KEY');
+if(chainId!==11155111||!address||!key||!get('TESTNET_RPC_URL'))throw new Error('Configure Sepolia, TESTNET_MARKET_CONTRACT e TESTNET_ATTESTOR_PRIVATE_KEY localmente no .env.');
+const file=process.argv[2];
+if(!file)throw new Error('Informe o caminho do JSON de custódia simulada: npm run attest:reserves -- data/reserves.json');
+const snapshot=JSON.parse(readFileSync(resolve(root,file),'utf8'));
+const provider=new JsonRpcProvider(get('TESTNET_RPC_URL'));
+if(Number((await provider.getNetwork()).chainId)!==chainId)throw new Error('RPC não corresponde à Sepolia.');
+const signer=new Wallet(key,provider);
+const artifact=JSON.parse(readFileSync(resolve(root,'artifacts/DamluMarket.json'),'utf8'));
+const contract=new Contract(getAddress(address),artifact.abi,signer);
+if((await contract.attestor())!==signer.address)throw new Error('A carteira configurada não é o atestador do contrato.');
+const results=await publishReserveSnapshot(contract,snapshot,{chainId,contractAddress:address});
+console.log(JSON.stringify(results,null,2));

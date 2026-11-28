@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {webcrypto} from 'node:crypto';
+import {PaymentService} from '../server/payment-service.mjs';
+
+async function setup(t){
+  const dir=await mkdtemp(join(tmpdir(),'damlu-payment-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  let time=Date.parse('2026-11-27T12:00:00Z');
+  const options={file:join(dir,'db.json'),webhookSecret:'test-secret-at-least-24-characters',clock:()=>time};
+  const service=new PaymentService(options);
+  const keys=await webcrypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
+  const publicKey=await webcrypto.subtle.exportKey('jwk',keys.publicKey);
+  const challenge=await service.startLogin('Ana.Exemplo@example.test');
+  const login=await service.verifyLogin(challenge.challengeId,challenge.demoCode,publicKey);
+  const session=await service.session(login.token);
+  time+=7000;
+  const order=await service.createOrder(session,10200,'create-1');
+  return {service,session,order,keys,options,advance:ms=>time+=ms};
+}
+function eventFor(order,id='event-1',status='confirmed',amountCents=order.amountCents){return JSON.stringify({eventId:id,txid:order.txid,amountCents,currency:'BRL',status})}
+
+ test('webhook concorrente e repetido em reinício emite uma cota lógica e um recibo',async t=>{
+  const {service,session,order,options}=await setup(t);
+  assert.equal(order.shares,197);
+  const raw=eventFor(order),timestamp=String(options.clock()),signature=service.signWebhook(raw,timestamp);
+  const [a,b]=await Promise.all([service.receiveWebhook(raw,timestamp,signature),service.receiveWebhook(raw,timestamp,signature)]);
+  assert.equal([a.duplicate,b.duplicate].filter(Boolean).length,1);
+  assert.equal((await service.getOrder(session,order.id)).status,'RECEIPT_READY');
+  const restarted=new PaymentService(options);
+  const repeat=await restarted.receiveWebhook(raw,timestamp,signature);
+  assert.equal(repeat.duplicate,true);
+  const db=JSON.parse(await readFile(options.file,'utf8'));
+  assert.equal(Object.keys(db.chainOps).length,1);
+  assert.equal(db.orders[order.id].receipt.shares,197);
+  assert.equal(db.orders[order.id].receipt.network,'SIMULATED_LOCAL');
+  assert.ok(db.orders[order.id].receipt.elapsedSeconds>=7);
+ });
+
+test('webhook falso, valor divergente e cobrança vencida não geram cota',async t=>{
+  const {service,session,order,options,advance}=await setup(t);
+  let raw=eventFor(order);const timestamp=String(options.clock());
+  await assert.rejects(service.receiveWebhook(raw,timestamp,'0'.repeat(64)),{status:401});
+  raw=eventFor(order,'wrong','confirmed',order.amountCents+1);
+  await assert.rejects(service.receiveWebhook(raw,timestamp,service.signWebhook(raw,timestamp)),{status:422});
+  assert.equal((await service.getOrder(session,order.id)).status,'PENDING');
+  advance(6*60_000);raw=eventFor(order,'late');
+  const later=String(options.clock());await assert.rejects(service.receiveWebhook(raw,later,service.signWebhook(raw,later)),{status:422});
+  assert.equal((await service.getOrder(session,order.id)).receipt,null);
+});
+
+test('rede indisponível retém caso; reconciliação emite uma vez',async t=>{
+  const {service,session,order,options}=await setup(t);
+  const raw=eventFor(order),timestamp=String(options.clock());
+  await service.receiveWebhook(raw,timestamp,service.signWebhook(raw,timestamp),{networkAvailable:false});
+  const pending=await service.getOrder(session,order.id);
+  assert.equal(pending.status,'REQUIRES_REVIEW');assert.equal(pending.receipt,null);
+  const final=await service.reconcile(session,order.id);
+  assert.equal(final.status,'RECEIPT_READY');
+  assert.equal((await service.reconcile(session,order.id)).receipt.id,final.receipt.id);
+});
+
+test('resgate exige assinatura do titular e não executa duas vezes',async t=>{
+  const {service,session,order,keys}=await setup(t);
+  await service.demoEvent(session,order.id,'confirmed');
+  const intent=await service.prepareRedemption(session,order.id,20);
+  await assert.rejects(service.confirmRedemption(session,intent.id,'bad-signature'),{status:401});
+  const signed=await webcrypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},keys.privateKey,Buffer.from(intent.payload));
+  const signature=Buffer.from(signed).toString('base64url');
+  const first=await service.confirmRedemption(session,intent.id,signature);
+  const repeat=await service.confirmRedemption(session,intent.id,signature);
+  assert.equal(first.transactionId,repeat.transactionId);
+  await assert.rejects(service.prepareRedemption(session,order.id,200),{status:422});
+});
+
+test('evento fora de ordem e duplicação por novo eventId preservam emissão',async t=>{
+  const {service,session,order,options}=await setup(t);
+  await service.demoEvent(session,order.id,'confirmed');
+  const first=(await service.getOrder(session,order.id)).receipt;
+  const pending=eventFor(order,'late-pending','pending');const timestamp=String(options.clock());
+  await service.receiveWebhook(pending,timestamp,service.signWebhook(pending,timestamp));
+  const another=eventFor(order,'another-confirmation');
+  await service.receiveWebhook(another,timestamp,service.signWebhook(another,timestamp));
+  const after=(await service.getOrder(session,order.id)).receipt;
+  assert.equal(after.id,first.id);assert.equal(after.transactionId,first.transactionId);
+  assert.equal((await service.listOrders(session)).length,1);
+});
+
+test('pagamento atrasado e rejeitado não recebem recibo',async t=>{
+  const {service,session,order}=await setup(t);
+  await assert.rejects(service.demoEvent(session,order.id,'expired'),{status:422});
+  assert.equal((await service.getOrder(session,order.id)).status,'PENDING');
+  await service.demoEvent(session,order.id,'rejected');
+  assert.equal((await service.getOrder(session,order.id)).status,'REJECTED');
+  assert.equal((await service.getOrder(session,order.id)).receipt,null);
+  await assert.rejects(service.demoEvent(session,order.id,'confirmed'),{status:409});
+});

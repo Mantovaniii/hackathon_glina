@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMarketDemo,openMarketOffer,placeMarketBid} from '../dist/market-demo.js';
+import {renderMarket,marketMessage} from '../dist/market-view.js';
+
+test('market page exposes direct transfer, offer lifecycle, price and actionable block reason',()=>{
+  const m=createMarketDemo(1_000_000);
+  openMarketOffer(m);placeMarketBid(m);
+  const html=renderMarket({m,notice:null,T:(pt)=>pt,heading:()=>'',fmt:n=>`R$ ${n.toFixed(2)}`,esc:String});
+  for(const action of ['market-send-brother','market-open','market-bid','market-accept','market-cancel','market-revoke-buyer','market-toggle-lockup','market-toggle-jurisdiction','market-toggle-limit'])assert.match(html,new RegExp(`data-action="${action}"`));
+  assert.match(html,/R\$ 147\.26/);
+  assert.match(marketMessage('RECIPIENT_NOT_APPROVED',(pt)=>pt),/concluir o cadastro/);
+  m.wallets.seller.unlockAt=m.now+12*86400000;
+  assert.match(marketMessage('LOCKUP',(pt)=>pt,m),/12 dias/);
+});

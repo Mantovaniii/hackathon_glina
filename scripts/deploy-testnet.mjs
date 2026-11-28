@@ -1,0 +1,27 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {JsonRpcProvider,Wallet,ContractFactory,getAddress} from 'ethers';
+
+const root=resolve(import.meta.dirname,'..');
+const values=Object.fromEntries(readFileSync(resolve(root,'.env'),'utf8').split(/\r?\n/).map(line=>line.match(/^([A-Z][A-Z0-9_]*)=(.*)$/)).filter(Boolean).map(match=>[match[1],match[2].trim()]));
+const get=name=>process.env[name]||values[name];
+const rpc=get('TESTNET_RPC_URL'),privateKey=get('TESTNET_DEPLOYER_PRIVATE_KEY'),expected=Number(get('TESTNET_CHAIN_ID'));
+if(!rpc||!privateKey||!Number.isInteger(expected)||expected<=0)throw new Error('Configure TESTNET_RPC_URL, TESTNET_CHAIN_ID e TESTNET_DEPLOYER_PRIVATE_KEY apenas no .env.');
+const provider=new JsonRpcProvider(rpc);
+const network=await provider.getNetwork();
+if(Number(network.chainId)!==expected)throw new Error(`Rede inesperada: esperado ${expected}, recebido ${network.chainId}.`);
+const signer=new Wallet(privateKey,provider);
+const operator=get('TESTNET_OPERATOR_ADDRESS');
+if(operator&&getAddress(operator)!==signer.address)throw new Error(`A carteira do implantador (${signer.address}) difere de TESTNET_OPERATOR_ADDRESS (${getAddress(operator)}). Implantação cancelada.`);
+const artifact=JSON.parse(readFileSync(resolve(root,'artifacts/DamluShares.json'),'utf8'));
+const factory=new ContractFactory(artifact.abi,artifact.bytecode,signer);
+const contract=await factory.deploy();
+await contract.waitForDeployment();
+const transaction=contract.deploymentTransaction();
+const receipt=await transaction.wait(2);
+if(receipt?.status!==1)throw new Error('Implantação sem confirmação final.');
+const address=await contract.getAddress();
+const explorerBase=get('TESTNET_EXPLORER_BASE_URL')||'';
+const metadata={chainId:expected,address,deploymentTx:transaction.hash,explorerUrl:explorerBase?`${explorerBase.replace(/\/$/,'')}/address/${address}`:null,compiler:artifact.compiler,fictional:true,deployedAt:new Date().toISOString()};
+writeFileSync(resolve(root,'dist/fixtures/testnet-contract.json'),JSON.stringify(metadata,null,2)+'\n');
+console.log(`Contrato de testnet confirmado: chainId ${expected}; endereço ${address}.`);
