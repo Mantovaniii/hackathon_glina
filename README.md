@@ -19,7 +19,7 @@ Abra `http://127.0.0.1:4173/` no navegador. O site também pode ser servido por 
 - **D01:** cinco lições com pré e pós resposta, comparação de pontuação por conceito, variantes de explicação por perfil, diversificação conceitual, ditado quando o navegador oferece SpeechRecognition e leitura por SpeechSynthesis. A classificação por palavras reconhecidas é demonstrativa e pode errar; exige validação com três pessoas externas.
 - **D02:** simulador determinístico de BRL para USD e cotas; IOF, spread, taxa fixa, arredondamento, residual e recibo; cenários A/B reproduzem 197 e 179 cotas para R$ 10.200; Lina textual explica as linhas.
 - **D03:** 12 meses de extratos sintéticos para três perfis, fechamentos mensais e continuidade entre meses, patrimônio BRL/USD, perdas explícitas, efeitos separados e perguntas sobre saldo, rendimento ajustado por fluxos e taxas com IDs das linhas de origem. O assistente se abstém quando falta dado.
-- **D04–D10:** telas e interações locais para cadastro, exploração da cota, sucessão, política, Pix simulado, oferta e verificação de exemplo. São demonstrações sem decisão de identidade, pagamento, emissão, liquidação ou verificação real.
+- **D04–D10:** telas e regras locais testadas para checklist cadastral, projeção de eventos finalizados, percentuais e bloqueio de sucessão, FAQ com abstenção, estados de Pix simulado, elegibilidade de transferência e correspondência exata de canal. São demonstrações sem decisão de identidade, pagamento, emissão, liquidação ou verificação real.
 - Interface em português e inglês, responsiva, com as dez poses da Lina convertidas do kit PNG para WebP transparente.
 
 ## Voz com Vapi
