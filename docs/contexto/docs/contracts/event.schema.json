@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Damlu Domain Event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "type", "schemaVersion", "occurredAt", "tenantId", "aggregateId", "aggregateVersion", "correlationId", "causationId", "payload"],
+  "properties": {
+    "eventId": {"type":"string","minLength":1},
+    "type": {"enum":["KycSubmitted","KycApproved","PaymentConfirmed","MintRequested","MintConfirmed","RedemptionConfirmed","StatementGenerated","SuccessionReported","GuardianConfirmed","SuccessionApproved","TradeSettled","SuspiciousActivityDetected","OfficialChannelRevoked"]},
+    "schemaVersion": {"const":1},
+    "occurredAt": {"type":"string","format":"date-time"},
+    "tenantId": {"type":"string","minLength":1},
+    "aggregateId": {"type":"string","minLength":1},
+    "aggregateVersion": {"type":"integer","minimum":1},
+    "correlationId": {"type":"string","minLength":1},
+    "causationId": {"type":["string","null"]},
+    "payload": {"type":"object"}
+  }
+}
