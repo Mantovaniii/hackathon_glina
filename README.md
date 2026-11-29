@@ -33,3 +33,13 @@ O botão “Fale com a Lina” inicia a chamada diretamente pelo SDK Web da Vapi
 ## Verificação
 
 `npm test` executa testes de cálculo financeiro, extratos, aprendizagem, políticas, regras, assinatura e contratos em EVM local. A matriz em [docs/COBERTURA.md](docs/COBERTURA.md) distingue o que está implementado do que exige rede de teste, serviço externo ou teste com pessoas. `npm run compile:contract` compila os contratos. Para implantar o mercado pela carteira operadora sem exportar chave privada, use `/testnet-setup.html` no navegador com MetaMask; a operação depende da assinatura do titular e ainda não foi executada. Após a implantação, `/testnet-market.html` permite aprovar carteiras e negociar moedas fictícias diretamente no contrato de Sepolia. `npm run deploy:testnet` é um script separado do contrato de cotas e exige chave local do implantador em `.env`. Documentos de origem estão em [docs/contexto](docs/contexto).
+
+## O que mudou na branch feat/lina-blockchain-bridge
+
+- **Minha cota (D05)** — A Lina traduz emissão, transferência, bloqueio e resgate. A linha do tempo destaca bloqueios e intervalos superiores a 60 dias e oferece a evidência JSON de cada evento sintético.
+- **Sucessão (D06)** — As famílias Silva e Santos permitem editar percentuais, conferir regras fictícias por jurisdição, revisar mudanças da sessão e simular a decisão de um beneficiário e a substituição de um guardião no modelo 2 de 3.
+- **Pix à cota (D08)** — O cronômetro começa na geração do código de acesso e termina no recibo. A autorização exibe a quantidade e o valor fictícios antes de assinar a emissão com P-256. A Lina orienta sobre reconciliação, webhook repetido e carência de 30 dias para resgate.
+- **Mercado (D09)** — Cada tentativa comercial fica no histórico. As recusas mostram o motivo e uma ação sugerida. A referência do preço em euros mostra o exemplo fictício de 2% de spread e 5% de penalidade, quando aplicável. A liquidação continua usando o cálculo da proposta em reais.
+- **Pergunte à Lina** — O assistente global recebe os dados do cenário atual nas telas de cotas, simulação e mercado. O botão **Ouvir** lê a última resposta em navegadores com síntese de voz.
+
+A jornada Pix requer o servidor local (npm run serve). As operações e os valores são fictícios.

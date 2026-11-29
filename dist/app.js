@@ -76,6 +76,7 @@ function shell() {
   screens.simulation.beforeRender();
   const active = pages.some((p) => p[0] === state.page) ? state.page : "home";
   state.page = active;
+  window.__linaContext = { screen: active, data: screens[active].contextData?.() ?? {} };
   const groups = [
     { title: T("Visão geral", "Overview"), items: ["home", "statement", "education"] },
     { title: T("Investir", "Invest"), items: ["simulation", "onboarding", "pix", "token", "market"] },
