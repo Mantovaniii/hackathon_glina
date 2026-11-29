@@ -47,3 +47,6 @@ body{font-size:16px}.nav-symbol{display:grid;place-items:center;width:27px;heigh
 .chart-key {display:inline-flex;align-items:center;gap:.3rem;margin-right:.8rem}
 .chart-key i {width:.7rem;height:.7rem}
 .part-assetCents {background:#35734f}.part-fxCents {background:#386d99}.part-feeCents {background:#b1453a}.part-contributionCents {background:#7b8081}
+.policy-current {background:#dcf0df;color:#22492f}
+.policy-historical,.policy-abstain {background:#e8e8eb;color:#404351}
+.policy-no-source {background:#ffe3bc;color:#783b09}
