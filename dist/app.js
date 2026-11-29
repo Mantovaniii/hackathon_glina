@@ -134,5 +134,6 @@ window.addEventListener("hashchange", () => {
 document.documentElement.lang = state.lang === "pt" ? "pt-BR" : "en";
 shell();
 screens.token.loadEvents();
+screens.succession.init();
 screens.trust.init();
 screens.pix.init();

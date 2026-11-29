@@ -27,11 +27,15 @@ export function describeTokenEvents(events,locale='pt'){
 }
 
 export function validateSuccession(data) {
-  const percentages=Array.isArray(data.beneficiaries)?data.beneficiaries:[];
+  const beneficiaries = Array.isArray(data.beneficiaries) ? data.beneficiaries : [];
+  const percentages = beneficiaries.map(person => typeof person === 'number' ? person : person?.percentual);
+  const hasMinor = beneficiaries.some(person => person?.menor === true);
+  const jurisdictions = new Set([data.holderCountry, ...beneficiaries.map(person => person?.pais)].filter(Boolean));
+  const jurisdictionConflict = jurisdictions.size > 1;
   const percentagesValid=percentages.length>0&&percentages.every(n=>Number.isInteger(n)&&n>=0&&n<=100)&&percentages.reduce((a,b)=>a+b,0)===100;
   const guardiansValid=new Set(data.guardians||[]).size>=2;
-  const canExecute=percentagesValid&&guardiansValid&&data.humanApproved===true&&data.disputed!==true;
-  return {canExecute,percentagesValid,guardiansValid,humanApproved:data.humanApproved===true,disputed:data.disputed===true};
+  const canExecute=percentagesValid&&guardiansValid&&data.humanApproved===true&&data.disputed!==true&&!hasMinor&&!jurisdictionConflict;
+  return {canExecute,percentagesValid,guardiansValid,humanApproved:data.humanApproved===true,disputed:data.disputed===true,hasMinor,jurisdictionConflict};
 }
 
 const POLICY={pt:[

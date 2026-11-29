@@ -81,3 +81,19 @@ test('D05 flags blocked events and gaps strictly longer than 60 days', () => {
   assert.equal(tokenEventNeedsVerification({ date: '2026-03-03' }, previous), true);
   assert.equal(tokenEventNeedsVerification({ date: '2026-03-03' }), false);
 });
+
+test('D06 blocks a minor, conflicting jurisdictions, and fewer than two guardians', () => {
+  const base = {
+    beneficiaries: [{ percentual: 60, pais: 'BR' }, { percentual: 40, pais: 'BR' }],
+    guardians: ['g1', 'g2'],
+    humanApproved: true
+  };
+  assert.equal(validateSuccession(base).canExecute, true);
+  const minor = validateSuccession({ ...base, beneficiaries: [base.beneficiaries[0], { percentual: 40, pais: 'BR', menor: true }] });
+  assert.equal(minor.hasMinor, true);
+  assert.equal(minor.canExecute, false);
+  const conflict = validateSuccession({ ...base, beneficiaries: [base.beneficiaries[0], { percentual: 40, pais: 'PT' }] });
+  assert.equal(conflict.jurisdictionConflict, true);
+  assert.equal(conflict.canExecute, false);
+  assert.equal(validateSuccession({ ...base, guardians: ['g1', 'g1'] }).guardiansValid, false);
+});
