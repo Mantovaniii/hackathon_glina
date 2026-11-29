@@ -1,3 +1,4 @@
+import { LinaPresenceController } from "./lina-presence.js";
 import { createEducationPage } from "./features/education.js";
 import { createStatementPage } from "./features/statement.js";
 import { createHomePage } from "./features/home.js";
@@ -28,6 +29,7 @@ const state = {
   page: location.hash.slice(1) || "home",
   lang: localStorage.getItem("damlu-lang") === "en" ? "en" : "pt"
 };
+window.__lina = new LinaPresenceController(() => state.lang);
 const T = (pt, en) => state.lang === "pt" ? pt : en;
 const fmt = (value, currency = "BRL") => new Intl.NumberFormat(state.lang === "pt" ? "pt-BR" : "en-US", { style: "currency", currency }).format(value);
 const nfmt = (n) => new Intl.NumberFormat(state.lang === "pt" ? "pt-BR" : "en-US").format(n);
@@ -70,6 +72,7 @@ const screens = {
   trust: createTrustPage(context)
 };
 
+let lastScreen;
 function shell() {
   screens.simulation.beforeRender();
   const active = pages.some((p) => p[0] === state.page) ? state.page : "home";
@@ -87,6 +90,18 @@ function shell() {
     const p = pages.find((x) => x[0] === id);
     return `<button data-page="${id}" class="${id === active ? "active" : ""}"><b>${p[3]}</b>${navName(p)}</button>`;
   }).join("")}</nav>${education.renderWidget()}`;
+  const screenKey = active + "-" + state.lang;
+  if (screenKey !== lastScreen) {
+    lastScreen = screenKey;
+    window.__lina.dismiss();
+    if (screens[active].onEnter) screens[active].onEnter();
+    else {
+      const header = $(".page-header");
+      const message = header?.querySelector("p")?.textContent;
+      const pose = header?.querySelector("img")?.src.match(/lina-([a-z-]+)\.webp/)?.[1];
+      if (message) window.__lina.say(pose, message, message);
+    }
+  }
   if(active==="simulation")screens.simulation.afterRender();
 }
 
