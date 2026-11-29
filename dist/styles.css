@@ -40,3 +40,10 @@ body{font-size:16px}.nav-symbol{display:grid;place-items:center;width:27px;heigh
 @keyframes lina-arrive {from {transform:translateY(.6rem);opacity:0} to {transform:translateY(0);opacity:1}}
 @media(prefers-reduced-motion:reduce){.lina-bubble{animation:none}}
 .projection-bar {display:block;height:.85rem;border-radius:4px;background:#39765e;margin-top:.35rem}
+.monthly-chart {display:grid;grid-template-columns:repeat(12,minmax(2rem,1fr));gap:.25rem;overflow-x:auto}
+.monthly-chart button {background:transparent;border:1px solid transparent;color:inherit;cursor:pointer;font:inherit}
+.monthly-chart button[aria-pressed=true] {border-color:currentColor;border-radius:.3rem}
+.bar-stack {height:8rem;display:flex;flex-direction:column-reverse;justify-content:flex-start;margin:.25rem}
+.chart-key {display:inline-flex;align-items:center;gap:.3rem;margin-right:.8rem}
+.chart-key i {width:.7rem;height:.7rem}
+.part-assetCents {background:#35734f}.part-fxCents {background:#386d99}.part-feeCents {background:#b1453a}.part-contributionCents {background:#7b8081}
