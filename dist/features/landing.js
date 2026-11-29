@@ -1,10 +1,10 @@
 export function createLandingPage() {
   function render() {
-    return `<header class="mast wrap">
+    return `<header class="mast">
+      <button class="menu-toggle" aria-label="Menu de navegação" aria-expanded="false" aria-controls="landing-nav"><span class="menu-icon" aria-hidden="true"><span></span></span></button>
       <a class="wordmark" href="./"><img src="./favicon.svg" alt="">damlu.</a>
-      <div class="mast-actions"><button class="menu-toggle" aria-label="Menu de navegação" aria-expanded="false" aria-controls="landing-nav"><span class="menu-icon" aria-hidden="true"><span></span></span></button>
       <nav id="landing-nav" aria-label="Navegação principal"><a class="nav-text" href="#historia">Nossa história</a></nav>
-      <a class="action" href="#login">Login</a></div>
+      <a class="action" href="#login">Login</a>
     </header>
     <main><section class="intro wrap"><div class="pitch">
       <p class="overline">Educação financeira internacional</p>
