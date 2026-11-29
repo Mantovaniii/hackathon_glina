@@ -33,3 +33,14 @@ test('domínio exige dois acertos distintos em cada conceito', () => {
   for (const [id, questions] of Object.entries(quizBank)) answers[id][1] = questions[1].correct;
   assert.deepEqual(quizProgress(answers), { quizScore: 10, mastered: 5, quizCompleted: true });
 });
+
+import { projectDiversification } from '../dist/learning.js';
+
+test('projeção desconta inflação e alterna câmbio por dez anos', () => {
+  assert.deepEqual(projectDiversification(100, 0), { real: 100, dollar: 100, mixed: 100 });
+  const result = projectDiversification();
+  assert.ok(Math.abs(result.real - 1000 / 1.06 ** 10) < 1e-8);
+  assert.ok(Math.abs(result.dollar - result.real * 1.03 ** 10 * (1.15 * .85) ** 5) < 1e-8);
+  assert.ok(Math.abs(result.mixed - (result.real + result.dollar) / 2) < 1e-8);
+  assert.throws(() => projectDiversification(-1), RangeError);
+});

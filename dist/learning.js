@@ -63,3 +63,11 @@ export function quizProgress(answers) {
   }
   return { quizScore, mastered, quizCompleted: mastered === Object.keys(quizBank).length };
 }
+
+export function projectDiversification(initialBRL = 1000, years = 10) {
+  if (!Number.isFinite(initialBRL) || initialBRL < 0 || !Number.isInteger(years) || years < 0 || years > 10) throw new RangeError("invalid projection");
+  let dollar = initialBRL;
+  for (let year = 0; year < years; year++) dollar *= 1.03 * (year % 2 === 0 ? 1.15 : 0.85);
+  const deflator = 1.06 ** years;
+  return { real: initialBRL / deflator, dollar: dollar / deflator, mixed: (initialBRL + dollar) / (2 * deflator) };
+}

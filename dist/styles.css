@@ -39,3 +39,4 @@ body{font-size:16px}.nav-symbol{display:grid;place-items:center;width:27px;heigh
 .lina-bubble button {align-self:flex-start;background:transparent;border:0;font-size:1.4rem;cursor:pointer}
 @keyframes lina-arrive {from {transform:translateY(.6rem);opacity:0} to {transform:translateY(0);opacity:1}}
 @media(prefers-reduced-motion:reduce){.lina-bubble{animation:none}}
+.projection-bar {display:block;height:.85rem;border-radius:4px;background:#39765e;margin-top:.35rem}
