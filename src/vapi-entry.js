@@ -1,1 +1,3 @@
-export {default} from '@vapi-ai/web';
+import VapiModule from '@vapi-ai/web';
+
+export default VapiModule.default ?? VapiModule;

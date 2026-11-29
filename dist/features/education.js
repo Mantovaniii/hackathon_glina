@@ -3,11 +3,26 @@ import { evaluateConcept } from "../learning.js";
 import { createVoiceLearning, ingestVoiceTranscript } from "../voice-learning.js";
 import { startLinaSession } from "../vapi-session.js";
 import { voiceFailureMessage, voiceFailureCode } from "../voice-errors.js";
+import { sendGroqMessage, buildLinaAppPrompt, detectProfileFromConversation } from "../groq-chat.js";
 
 export function createEducationPage({ app, $, T, image, heading, esc, toast, shell }) {
   const state = {
     profile: "adult",
     eduStage: "pre",
+    mode: "chat",
+    widgetOpen: false,
+    detectedProfile: null,
+    profileDetectionDone: false,
+    chatHistory: [],
+    chatInput: "",
+    chatLoading: false,
+    chatError: "",
+    chatStarted: false,
+    currentConcept: "cota",
+    conceptProgress: {},
+    attempts: {},
+    quizAnswers: {},
+    quizOpen: false,
     lesson: 0,
     pre: {},
     post: {},
@@ -25,6 +40,61 @@ export function createEducationPage({ app, $, T, image, heading, esc, toast, she
     { id: "record", icon: "▤", pt: { title: "O que o registro mostra?", intro: "O registro mostra eventos como emissão e transferência; ele não prova, sozinho, a qualidade do ativo.", analogy: "Como o rastreio de uma encomenda: indica por onde passou, mas não diz se o conteúdo está em bom estado.", example: "Um evento na rede pode mostrar uma transferência; o extrato e os documentos explicam o contexto.", question: "O que uma transação registrada prova e o que ainda precisa ser conferido?", help: "O registro comprova um evento; valor e direitos exigem outras fontes.", keywords: ["evento", "transfer", "prova", "confer", "document", "rede"] }, en: { title: "What does a record show?", intro: "A record shows events such as issuance and transfers; by itself it does not prove asset quality.", analogy: "Like parcel tracking: it shows where the parcel went, not whether its contents are sound.", example: "A network event may show a transfer; statements and documents add context.", question: "What does a recorded transaction prove, and what still needs checking?", help: "It proves an event; value and rights need other sources.", keywords: ["event", "transfer", "prove", "check", "document", "network"] } },
     { id: "risk", icon: "⚑", pt: { title: "Onde está o risco?", intro: "O valor pode cair por mudanças do ativo ou do câmbio. Também há risco de liquidez, contraparte e operação.", analogy: "Uma viagem com várias conexões: não basta olhar o destino; cada etapa pode atrasar ou falhar.", example: "Dividir recursos entre moedas e ativos reduz concentração, mas não elimina perdas.", question: "Cite dois riscos e explique por que diversificar pode ajudar sem garantir lucro.", help: "Ativo, câmbio, liquidez e operação podem causar perda.", keywords: ["perd", "câmbio", "ativo", "divers", "garant", "liquid"] }, en: { title: "Where is the risk?", intro: "Value can fall because of the asset or FX. There are also liquidity, counterparty and operational risks.", analogy: "A trip with connections: each leg can be delayed even if the destination looks good.", example: "Splitting across currencies and assets reduces concentration, but cannot remove losses.", question: "Name two risks and explain why diversification can help without guaranteeing a profit.", help: "Asset, FX, liquidity and operations can cause loss.", keywords: ["loss", "fx", "asset", "divers", "guarantee", "liquid"] } }
   ];
+  const concepts = lessons.map(l => l.id);
+  const profileNames = () => ({ adult: T("Adulto iniciante", "First-time adult"), teen: T("Adolescente", "Teen"), parent: T("Responsável familiar", "Parent or guardian") });
+  const effectiveProfile = () => state.detectedProfile || state.profile;
+  const redraw = () => shell();
+  const scrollChat = () => setTimeout(() => { const el = $("#chat-history"); if (el) el.scrollTop = el.scrollHeight; }, 0);
+  const appContext = () => ({ page: app.page, visibleText: document.querySelector(".content")?.innerText || "" });
+  const nextPending = () => concepts.find(c => state.conceptProgress[c] !== "understood");
+
+  function recordAssessment(concept, text, locale = app.lang) {
+    const assessment = evaluateConcept(concept, text, locale);
+    const attempts = state.attempts[concept] || { count: 0, misses: 0, first: null, latest: null };
+    attempts.count++;
+    attempts.first ??= assessment.score;
+    attempts.latest = assessment.score;
+    attempts.misses = assessment.score >= 70 ? 0 : attempts.misses + 1;
+    state.attempts[concept] = attempts;
+    state.conceptProgress[concept] = assessment.score >= 70 ? "understood" : attempts.misses >= 2 ? "review" : "in_progress";
+    state.currentConcept = nextPending() || concept;
+    if (assessment.score >= 70 && state.currentConcept !== concept) state.conceptProgress[state.currentConcept] = "in_progress";
+    return assessment;
+  }
+
+  async function initChat() {
+    if (state.chatStarted) return;
+    state.chatStarted = true;
+    state.chatHistory = [{ role: "assistant", content: T("Oi, eu sou a Lina. Posso ajudar com qualquer parte da Damlu. O que você quer saber?", "Hi, I'm Lina. I can help with any part of Damlu. What would you like to know?") }];
+    redraw(); scrollChat();
+  }
+
+  async function sendChatMessage(text) {
+    text = String(text || "").trim().slice(0, 500);
+    if (!text || state.chatLoading) return;
+    if (!window.DAMLU_GROQ_API) { toast(T("Configure GROQ_API no .env e execute npm run prepare:config.", "Set GROQ_API in .env and run npm run prepare:config.")); return; }
+    const lang = /\b(the|and|share|wallet|risk|fund|loss)\b/i.test(text) && !/\b(uma|cota|risco|carteira|fundo)\b/i.test(text) ? "en" : app.lang;
+    state.chatHistory.push({ role: "user", content: text });
+    state.chatInput = "";
+    state.chatLoading = true;
+    state.chatError = "";
+    redraw(); scrollChat();
+    const userMessages = state.chatHistory.filter(m => m.role === "user");
+    if (userMessages.length === 3 && !state.profileDetectionDone) {
+      state.profileDetectionDone = true;
+      detectProfileFromConversation(window.DAMLU_GROQ_API, userMessages.map(m => m.content).join("\n"), lang).then(profile => {
+        if (profile) { state.detectedProfile = profile; redraw(); }
+      });
+    }
+    const context = appContext();
+    const prompt = buildLinaAppPrompt(lang, context.page, context.visibleText, state.chatHistory);
+    try {
+      const response = await sendGroqMessage(window.DAMLU_GROQ_API, [{ role: "system", content: prompt }, ...state.chatHistory.slice(-20).map(({ role, content }) => ({ role, content }))]);
+      state.chatHistory.push({ role: "assistant", content: response });
+    } catch {
+      state.chatError = T("Não consegui conectar à Lina. Sua resposta foi mantida; tente enviar outra mensagem.", "Could not connect to Lina. Your answer was kept; try another message.");
+    } finally { state.chatLoading = false; redraw(); scrollChat(); if (state.widgetOpen) setTimeout(() => $("#chat-input")?.focus(), 0); }
+  }
 
   function score(text, lesson) {
     return evaluateConcept(lesson.id, text, app.lang).score;
@@ -43,32 +113,53 @@ export function createEducationPage({ app, $, T, image, heading, esc, toast, she
     vapiClient.on("call-start", () => {
       state.voiceStatus = "live";
       state.voiceError = "";
-      if (app.page === "education") shell();
+      renderVoiceOverlay(); redraw();
     });
     vapiClient.on("call-end", () => {
       if (state.voiceStatus !== "error") state.voiceStatus = "idle";
-      if (app.page === "education") shell();
+      closeVoiceOverlay(); redraw();
     });
+    vapiClient.on("speech-start", () => { state.voiceSpeaking = true; renderVoiceOverlay(); });
+    vapiClient.on("speech-end", () => { state.voiceSpeaking = false; renderVoiceOverlay(); });
     vapiClient.on("message", (message) => {
+      if (state.widgetOpen && message?.type === "transcript" && message.transcriptType === "final") {
+        state.voiceTranscript = message.transcript || "";
+        if (message.role === "user" || message.role === "assistant") {
+          state.chatHistory.push({ role: message.role, content: state.voiceTranscript });
+          state.chatHistory = state.chatHistory.slice(-40);
+        }
+        renderVoiceOverlay(); redraw(); scrollChat();
+        return;
+      }
       const updated = ingestVoiceTranscript(state.voiceLearning, message, app.lang);
       if (updated !== state.voiceLearning) {
         state.voiceLearning = updated;
-        if (message?.role === "user") state.voiceTranscript = updated.turns.at(-1)?.text || "";
-        if (app.page === "education" || app.page === "home") shell();
+        if (message?.role === "user") {
+          state.voiceTranscript = updated.turns.at(-1)?.text || "";
+          const turn = updated.turns.at(-1);
+          if (turn) {
+            const metric = updated.metrics[turn.concept];
+            if (metric) {
+              const previous = state.attempts[turn.concept];
+              if (!previous || metric.score >= 70) recordAssessment(turn.concept, turn.text);
+            }
+          }
+        } else if (message?.role === "assistant") state.voiceTranscript = message.transcript || "";
+        renderVoiceOverlay(); redraw();
       }
     });
     vapiClient.on("call-start-failed", (failure) => {
       state.voiceStatus = "error";
       state.voiceError = voiceFailureMessage(failure, app.lang);
       state.voiceDiagnostic = voiceFailureCode(failure);
-      if (app.page === "education") shell();
+      closeVoiceOverlay(); redraw();
     });
     vapiClient.on("error", (error) => {
       console.error("Vapi call error", error);
       state.voiceStatus = "error";
       state.voiceError = voiceFailureMessage(error, app.lang);
       state.voiceDiagnostic = voiceFailureCode(error);
-      if (app.page === "education") shell();
+      closeVoiceOverlay(); redraw();
     });
     return vapiClient;
   }
@@ -82,21 +173,21 @@ export function createEducationPage({ app, $, T, image, heading, esc, toast, she
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       state.voiceStatus = "error";
       state.voiceError = T("Este navegador não oferece acesso seguro ao microfone. Abra o endereço no Chrome ou Edge.", "This browser does not provide secure microphone access. Open the address in Chrome or Edge.");
-      shell();
+      redraw();
       return;
     }
-    state.voiceLearning = { ...state.voiceLearning, focus: lessons[state.lesson].id };
+    state.voiceLearning = { ...state.voiceLearning, focus: state.mode === "lessons" ? lessons[state.lesson].id : state.currentConcept };
     state.voiceStatus = "connecting";
     state.voiceError = "";
     state.voiceDiagnostic = "";
-    shell();
+    renderVoiceOverlay(); redraw();
     try {
-      const call = await startLinaSession(voiceClient(), config.assistantId, app.lang, state.profile, lessons[state.lesson].id);
+      const call = await startLinaSession(voiceClient(), config.assistantId, app.lang, effectiveProfile(), state.voiceLearning.focus, state.chatHistory, state.widgetOpen ? appContext() : null);
       if (!call) {
         if (state.voiceStatus === "connecting") {
           state.voiceStatus = "error";
           state.voiceError = voiceFailureMessage({}, app.lang);
-          if (app.page === "education") shell();
+          closeVoiceOverlay(); redraw();
         }
         return;
       }
@@ -105,35 +196,95 @@ export function createEducationPage({ app, $, T, image, heading, esc, toast, she
         vapiClient?.stop();
         state.voiceStatus = "error";
         state.voiceError = T("A Vapi retornou outra voz. A chamada foi encerrada para evitar a voz masculina.", "Vapi returned a different voice. The call was ended to avoid the masculine voice.");
-        if (app.page === "education") shell();
+        closeVoiceOverlay(); redraw();
       }
     } catch (error) {
       console.error("Vapi start error", error);
       state.voiceStatus = "error";
       state.voiceError = voiceFailureMessage(error, app.lang);
       state.voiceDiagnostic = voiceFailureCode(error);
-      if (app.page === "education") shell();
+      closeVoiceOverlay(); redraw();
     }
   }
 
   function stopVapi() {
-    if (state.voiceStatus !== "live") return;
+    if (state.voiceStatus !== "live" && state.voiceStatus !== "connecting") return;
     vapiClient?.stop();
     state.voiceStatus = "idle";
-    if (app.page === "education") shell();
+    closeVoiceOverlay(); redraw();
   }
 
+  function renderVoiceOverlay() {
+    if (state.voiceStatus !== "connecting" && state.voiceStatus !== "live") return;
+    let overlay = document.getElementById("voice-overlay");
+    if (!overlay) { overlay = document.createElement("div"); overlay.id = "voice-overlay"; overlay.className = "voice-overlay"; document.body.append(overlay); }
+    overlay.innerHTML = `<div class="voice-panel" role="dialog" aria-modal="true" aria-label="${T("Conversa com a Lina", "Talk with Lina")}"><img class="voice-lina-avatar ${state.voiceSpeaking ? "voice-lina-avatar--speaking" : ""}" src="${image(state.voiceSpeaking ? "explicando" : "ola")}" alt="Lina"><span class="voice-status-badge" role="status">${state.voiceStatus === "connecting" ? T("Conectando…", "Connecting…") : state.voiceSpeaking ? T("Lina está falando", "Lina is speaking") : T("Lina está ouvindo", "Lina is listening")}</span><p class="voice-transcript">${esc(state.voiceTranscript || T("Aguardando fala…", "Waiting for speech…"))}</p><button class="btn outline" type="button" id="stop-voice-overlay">${T("Encerrar chamada", "End call")}</button></div>`;
+    overlay.querySelector("#stop-voice-overlay").onclick = stopVapi;
+  }
+  function closeVoiceOverlay() { document.getElementById("voice-overlay")?.remove(); }
+
   function render() {
+    const tabs = `<div class="tabs education-tabs" role="tablist" aria-label="${T("Modos de aprendizado", "Learning modes")}"><button class="tab ${state.mode !== "profile" ? "active" : ""}" data-action="mode-lessons" role="tab" aria-selected="${state.mode !== "profile"}">${T("Lições interativas", "Interactive lessons")}</button><button class="tab ${state.mode === "profile" ? "active" : ""}" data-action="mode-profile" role="tab" aria-selected="${state.mode === "profile"}">${T("Perfil de investidor", "Investor profile")}</button></div>`;
+    const header = heading(T("EDUCAÇÃO", "LEARNING"), T("Aprender é o primeiro passo.", "Understanding comes first."), T("Aprenda cinco conceitos e converse com a Lina pelo botão no canto da tela.", "Learn five concepts and talk with Lina using the button in the corner."), "explicando");
+    return `${header}${tabs}${state.mode === "profile" ? renderProfile() : renderLessons() + (concepts.every(c => c in state.post) ? renderCompletion() : "")}`;
+  }
+
+  function renderWidget() {
+    const messages = state.chatHistory.map(m => `<div class="chat-bubble chat-bubble--${m.role === "assistant" ? "lina" : "user"}">${m.role === "assistant" ? `<img class="chat-bubble__avatar" src="${image("rosto")}" alt="">` : ""}<span>${esc(m.content)}</span></div>`).join("");
+    return `<aside id="lina-widget" class="lina-widget ${state.widgetOpen ? "lina-widget--open" : ""}" aria-label="${T("Ajuda da Lina", "Lina help")}">${state.widgetOpen ? `<div class="lina-widget-panel" role="dialog" aria-label="${T("Converse com a Lina", "Talk with Lina")}"><div class="lina-widget-header"><img src="${image("rosto")}" alt=""><div><strong>Lina</strong><small>${T("Ajuda em toda a Damlu", "Help throughout Damlu")}</small></div><button class="lina-widget-close" data-action="close-lina" aria-label="${T("Fechar conversa", "Close conversation")}">×</button></div><div class="chat-history" id="chat-history" role="log" aria-live="polite">${messages}${state.chatLoading ? `<div class="chat-loading" aria-label="${T("Lina está escrevendo", "Lina is typing")}"><span></span><span></span><span></span></div>` : ""}</div>${state.chatError ? `<div class="lina-widget-error" role="alert">${esc(state.chatError)}</div>` : ""}${state.voiceError ? `<div class="lina-widget-error" role="alert">${esc(state.voiceError)} ${esc(state.voiceDiagnostic)}</div>` : ""}<div class="chat-input-row"><label class="sr-only" for="chat-input">${T("Mensagem para Lina", "Message to Lina")}</label><textarea class="chat-input" id="chat-input" rows="1" maxlength="500" placeholder="${T("Pergunte sobre a Damlu…", "Ask about Damlu…")}">${esc(state.chatInput)}</textarea><button class="chat-btn chat-btn--mic" data-action="dictate-chat" title="${T("Ditar", "Dictate")}" aria-label="${T("Ditar mensagem", "Dictate message")}">🎤</button><button class="chat-btn chat-btn--send" data-action="send-chat" ${state.chatLoading ? "disabled" : ""} title="${T("Enviar", "Send")}" aria-label="${T("Enviar mensagem", "Send message")}">↑</button></div><div class="lina-widget-footer"><button class="btn outline" data-action="start-vapi" ${state.voiceStatus === "connecting" || state.voiceStatus === "live" ? "disabled" : ""}>${state.voiceStatus === "connecting" ? T("Conectando…", "Connecting…") : T("Conversar por voz", "Voice conversation")}</button></div></div>` : ""}<button class="lina-widget-trigger" data-action="open-lina" aria-expanded="${state.widgetOpen}" aria-label="${T("Abrir conversa com a Lina", "Open conversation with Lina")}"><img src="${image("rosto")}" alt=""><span>${T("Pergunte à Lina", "Ask Lina")}</span></button></aside>`;
+  }
+
+  function renderCompletion() {
+    const profile = effectiveProfile();
+    const message = profile === "teen" ? T("Você já consegue explicar estes conceitos com suas palavras.", "You can now explain these concepts in your own words.") : profile === "parent" ? T("Você já tem perguntas melhores para avaliar direitos, custos e riscos.", "You now have better questions for checking rights, costs and risks.") : T("Você concluiu os cinco conceitos essenciais.", "You completed the five core concepts.");
+    const rows = lessons.map(l => `<tr><td>${l[app.lang].title}</td><td>${state.pre[l.id] ?? state.attempts[l.id]?.first ?? "—"}%</td><td>${state.post[l.id] ?? state.attempts[l.id]?.latest ?? "—"}%</td></tr>`).join("");
+    const quiz = state.quizOpen ? `<div class="education-quiz">${lessons.map((l, i) => `<fieldset><legend>${i + 1}. ${l[app.lang].question}</legend><label><input type="radio" name="quiz-${l.id}" value="a" ${state.quizAnswers[l.id] === "a" ? "checked" : ""}> ${l[app.lang].help}</label><label><input type="radio" name="quiz-${l.id}" value="b" ${state.quizAnswers[l.id] === "b" ? "checked" : ""}> ${T("O investimento sempre gera retorno.", "The investment always earns a return.")}</label><label><input type="radio" name="quiz-${l.id}" value="c" ${state.quizAnswers[l.id] === "c" ? "checked" : ""}> ${T("O registro elimina todos os riscos.", "A record removes all risk.")}</label></fieldset>`).join("")}<button class="btn" data-action="check-quiz">${T("Corrigir quiz", "Check quiz")}</button>${state.quizResult !== undefined ? `<p role="status">${T("Acertos", "Correct")}: ${state.quizResult}/5</p>` : ""}</div>` : "";
+    return `<div class="result" role="status"><h2>${T("Trilha concluída", "Trail complete")}</h2><p>${message}</p><div class="table-wrap"><table class="data-table"><thead><tr><th>${T("Conceito", "Concept")}</th><th>${T("Antes", "Before")}</th><th>${T("Depois", "After")}</th></tr></thead><tbody>${rows}</tbody></table></div><div class="button-row"><button class="btn" data-action="open-quiz">${T("Testar conhecimento", "Test knowledge")}</button><button class="btn outline" data-action="focus-chat">${T("Continuar conversando com a Lina", "Keep talking with Lina")}</button></div>${quiz}</div>`;
+  }
+
+  function renderProfile() {
+    const names = profileNames();
+    return `<section class="surface"><h2>${T("Perfil de investidor", "Investor profile")}</h2><div class="field"><label for="profile">${T("Escolha o exemplo que mais combina com você", "Choose the example that fits you")}</label><select id="profile">${Object.entries(names).map(([id, label]) => `<option value="${id}" ${state.profile === id ? "selected" : ""}>${label}</option>`).join("")}</select></div><p>${T("Perfil percebido na conversa", "Profile noticed in the conversation")}: <b>${state.detectedProfile ? names[state.detectedProfile] : T("Ainda não identificado", "Not identified yet")}</b></p><h3>${T("Diversificar muda o risco", "Diversification changes risk")}</h3><p>${T("Dividir entre moedas reduz concentração, mas não impede perdas.", "Splitting between currencies reduces concentration but does not prevent losses.")}</p><div class="flow-steps"><div class="flow-step"><b>100% BRL</b><small>${T("Concentração em real", "BRL concentration")}</small></div><div class="flow-step"><b>100% USD</b><small>${T("Concentração em dólar", "USD concentration")}</small></div><div class="flow-step"><b>50/50</b><small>${T("Risco distribuído, não eliminado", "Risk spread, not removed")}</small></div></div></section>`;
+  }
+
+  function renderLessons() {
     const lesson = lessons[state.lesson];
     const data = lesson[app.lang];
     const completed = completedLessons();
     const stage = state.eduStage;
     const profileNames = { adult: T("Adulto iniciante", "First-time adult"), teen: T("Adolescente", "Teen"), parent: T("Responsável familiar", "Parent or guardian") };
-    return `${heading(T("EDUCAÇÃO", "LEARNING"), T("Aprender é o primeiro passo.", "Understanding comes first."), T("Cinco conceitos, exemplos do cotidiano e uma explicação que muda conforme suas dúvidas.", "Five concepts, everyday examples, and explanations that adapt to your questions."), "explicando")}<div class="split"><div class="surface"><div class="scenario-head"><span class="pill">${T("Lição", "Lesson")} ${state.lesson + 1} / 5</span><span class="tiny">${T("Meta: até 15 minutos", "Goal: within 15 minutes")}</span></div><div class="progress" style="margin:13px 0 23px"><span style="width:${Math.max(7, completed / 5 * 100)}%"></span></div><div class="tabs">${lessons.map((l, i) => `<button class="tab ${i === state.lesson ? "active" : ""}" data-lesson="${i}">${i + 1}. ${l[app.lang].title}</button>`).join("")}</div><div class="lesson-top"><span class="lesson-num">${lesson.icon}</span><div><div class="eyebrow">${stage === "pre" ? T("ANTES DA LIÇÃO", "BEFORE THE LESSON") : stage === "post" ? T("DEPOIS DA LIÇÃO", "AFTER THE LESSON") : T("EXPLICAÇÃO", "EXPLANATION")}</div><h2 style="font-size:1.8rem;margin:4px 0">${data.title}</h2></div></div>${stage === "learn" || stage === "complete" ? `<p style="margin-top:22px">${data.intro}</p><div class="quote">“${data.analogy}”</div><p style="margin-top:17px"><b>${T("Exemplo:", "Example:")}</b> ${data.example}</p><div class="callout">${T("Perfil escolhido:", "Chosen profile:")} <b>${profileNames[state.profile]}</b>. ${state.profile === "teen" ? T("Imagine dividir um projeto da escola em partes: o registro mostra quem tem cada parte, mas não promete que o projeto vai dar lucro.", "Imagine splitting a school project into shares: the record shows ownership, but does not promise profit.") : state.profile === "parent" ? T("Antes de decidir pela família, confira direitos, custos e riscos nos documentos.", "Before making a family decision, review rights, costs and risks in the documents.") : T("Você pode avançar no seu ritmo e voltar a qualquer conceito.", "Move at your own pace and revisit any concept.")}</div>` : ""}${stage === "pre" || stage === "post" ? `<div class="field"><label for="lesson-answer">${data.question}</label><textarea id="lesson-answer" placeholder="${T("Responda com suas palavras...", "Answer in your own words...")}"></textarea></div><div class="button-row"><button class="btn" data-action="check-lesson">${T("Verificar resposta", "Check answer")} ↗</button><button class="btn outline" data-action="dictate-answer">${T("Falar resposta", "Dictate answer")} ◉</button></div>` : ""}${stage === "learn" ? `<div class="button-row"><button class="btn" data-action="to-post">${T("Agora quero explicar", "Let me explain it now")} ↗</button><button class="btn outline" data-action="start-vapi">${T("Ouvir e conversar com a Lina", "Listen and talk with Lina")}</button></div>` : ""}${state.feedback ? `<div class="result ${state.feedback.startsWith("✓") ? "" : "warn"}" role="status">${esc(state.feedback)}</div>` : ""}${stage === "complete" ? `<div class="button-row"><button class="btn" data-action="next-lesson">${state.lesson === 4 ? T("Ver meu resultado", "See my results") : T("Próxima lição", "Next lesson")} ↗</button></div>` : ""}</div><div><div class="surface"><div class="eyebrow">${T("AJUSTE SUA EXPERIÊNCIA", "MAKE IT YOURS")}</div><div class="field"><label for="profile">${T("Para quem a Lina está explicando?", "Who is Lina speaking to?")}</label><select id="profile"><option value="adult" ${state.profile === "adult" ? "selected" : ""}>${profileNames.adult}</option><option value="teen" ${state.profile === "teen" ? "selected" : ""}>${profileNames.teen}</option><option value="parent" ${state.profile === "parent" ? "selected" : ""}>${profileNames.parent}</option></select></div><div class="lina-panel"><img src="${image("pensando")}" alt="Lina"><div><b>${T("Seu mapa de compreensão", "Your learning map")}</b><p class="tiny">${T("Pré e pós avaliação por conceito. Revise o que ainda não ficou claro.", "Before/after checks by concept. Review what is not clear yet.")}</p></div></div><div class="badge-list" style="margin-top:15px">${lessons.map((l) => `<span class="concept-badge ${state.post[l.id] >= 68 || state.voiceLearning.metrics[l.id]?.status === "understood" ? "good" : l.id in state.post || l.id in state.voiceLearning.metrics ? "review" : ""}">${l[app.lang].title} ${state.post[l.id] >= 68 || state.voiceLearning.metrics[l.id]?.status === "understood" ? "✓" : l.id in state.post || l.id in state.voiceLearning.metrics ? "↺" : "·"}</span>`).join("")}</div>${state.voiceTranscript ? `<div class="result"><b>${T("Última fala transcrita", "Latest transcribed speech")}</b><p>${esc(state.voiceTranscript)}</p><button class="btn light" data-action="use-transcript">${T("Usar como resposta da lição", "Use as lesson answer")}</button></div>` : ""}${learningMetrics()}<div class="tiny" style="margin-top:12px">${T("Avaliação automática demonstrativa por critérios de conceito e risco; confirme o resultado com pessoas.", "Demo automated assessment using concept and risk criteria; validate results with people.")}</div><div style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px"><b>${T("Conversa com a Lina", "Talk with Lina")}</b><p class="tiny">${T("A Lina se apresenta, faz perguntas e usa suas respostas transcritas para atualizar o mapa de aprendizagem. O áudio é processado pela Vapi. Use dados fictícios.", "Lina introduces herself, asks questions and uses your transcribed answers to update the learning map. Audio is processed by Vapi. Use fictional data.")}</p><div class="voice-controls"><button class="btn outline" data-action="${state.voiceStatus === "live" ? "stop-vapi" : "start-vapi"}" ${state.voiceStatus === "connecting" || !window.DAMLU_VAPI?.publicKey || !window.DAMLU_VAPI?.assistantId ? "disabled" : ""}>${state.voiceStatus === "live" ? T("Encerrar conversa", "End conversation") : state.voiceStatus === "connecting" ? T("Conectando…", "Connecting…") : T("Fale com a Lina", "Talk with Lina")}</button><span class="pill ${state.voiceStatus === "error" ? "orange" : ""}" role="status">${state.voiceStatus === "live" ? T("Conversa em andamento", "Conversation in progress") : state.voiceStatus === "connecting" ? T("Conectando microfone", "Connecting microphone") : state.voiceStatus === "error" ? T("Falha na chamada", "Call failed") : T("Pronta para conversar", "Ready to talk")}</span></div>${state.voiceError ? `<div class="result warn" role="alert">${esc(state.voiceError)}${state.voiceDiagnostic ? `<div class="tiny">${T("Código", "Code")}: ${esc(state.voiceDiagnostic)}</div>` : ""}</div>` : ""}<p class="tiny">${T("Voz solicitada à Vapi: Clara · feminina · PT/EN", "Voice requested from Vapi: Clara · feminine · PT/EN")}</p></div></div><div class="surface" style="margin-top:16px"><h3>${T("Diversificar muda o risco", "Diversification changes risk")}</h3><p>${T("Guardar tudo em uma moeda ou ativo concentra o resultado. Dividir pode reduzir a exposição a uma única queda, mas também pode perder valor.", "Holding everything in one currency or asset concentrates the outcome. Splitting can reduce exposure to a single drop, yet losses remain possible.")}</p><div class="flow-steps"><div class="flow-step"><b>100% BRL</b><small>${T("Risco concentrado no real", "Concentrated BRL risk")}</small></div><div class="flow-step"><b>100% USD</b><small>${T("Risco concentrado no dólar", "Concentrated USD risk")}</small></div><div class="flow-step"><b>50/50</b><small>${T("Risco distribuído, não eliminado", "Risk spread, not removed")}</small></div></div></div></div></div>`;
+    return `<div class="split"><div class="surface"><div class="scenario-head"><span class="pill">${T("Lição", "Lesson")} ${state.lesson + 1} / 5</span><span class="tiny">${T("Meta: até 15 minutos", "Goal: within 15 minutes")}</span></div><div class="progress" style="margin:13px 0 23px"><span style="width:${Math.max(7, completed / 5 * 100)}%"></span></div><div class="tabs">${lessons.map((l, i) => `<button class="tab ${i === state.lesson ? "active" : ""}" data-lesson="${i}">${i + 1}. ${l[app.lang].title}</button>`).join("")}</div><div class="lesson-top"><span class="lesson-num">${lesson.icon}</span><div><div class="eyebrow">${stage === "pre" ? T("ANTES DA LIÇÃO", "BEFORE THE LESSON") : stage === "post" ? T("DEPOIS DA LIÇÃO", "AFTER THE LESSON") : T("EXPLICAÇÃO", "EXPLANATION")}</div><h2 style="font-size:1.8rem;margin:4px 0">${data.title}</h2></div></div>${stage === "learn" || stage === "complete" ? `<p style="margin-top:22px">${data.intro}</p><div class="quote">“${data.analogy}”</div><p style="margin-top:17px"><b>${T("Exemplo:", "Example:")}</b> ${data.example}</p><div class="callout">${T("Perfil escolhido:", "Chosen profile:")} <b>${profileNames[state.profile]}</b>. ${state.profile === "teen" ? T("Imagine dividir um projeto da escola em partes: o registro mostra quem tem cada parte, mas não promete que o projeto vai dar lucro.", "Imagine splitting a school project into shares: the record shows ownership, but does not promise profit.") : state.profile === "parent" ? T("Antes de decidir pela família, confira direitos, custos e riscos nos documentos.", "Before making a family decision, review rights, costs and risks in the documents.") : T("Você pode avançar no seu ritmo e voltar a qualquer conceito.", "Move at your own pace and revisit any concept.")}</div>` : ""}${stage === "pre" || stage === "post" ? `<div class="field"><label for="lesson-answer">${data.question}</label><textarea id="lesson-answer" placeholder="${T("Responda com suas palavras...", "Answer in your own words...")}"></textarea></div><div class="button-row"><button class="btn" data-action="check-lesson">${T("Verificar resposta", "Check answer")} ↗</button><button class="btn outline" data-action="dictate-answer">${T("Falar resposta", "Dictate answer")} ◉</button></div>` : ""}${stage === "learn" ? `<div class="button-row"><button class="btn" data-action="to-post">${T("Agora quero explicar", "Let me explain it now")} ↗</button><button class="btn outline" data-action="open-lina-voice">${T("Ouvir e conversar com a Lina", "Listen and talk with Lina")}</button></div>` : ""}${state.feedback ? `<div class="result ${state.feedback.startsWith("✓") ? "" : "warn"}" role="status">${esc(state.feedback)}</div>` : ""}${stage === "complete" ? `<div class="button-row"><button class="btn" data-action="next-lesson">${state.lesson === 4 ? T("Ver meu resultado", "See my results") : T("Próxima lição", "Next lesson")} ↗</button></div>` : ""}</div><div><div class="surface"><div class="eyebrow">${T("AJUSTE SUA EXPERIÊNCIA", "MAKE IT YOURS")}</div><div class="field"><label for="profile">${T("Para quem a Lina está explicando?", "Who is Lina speaking to?")}</label><select id="profile"><option value="adult" ${state.profile === "adult" ? "selected" : ""}>${profileNames.adult}</option><option value="teen" ${state.profile === "teen" ? "selected" : ""}>${profileNames.teen}</option><option value="parent" ${state.profile === "parent" ? "selected" : ""}>${profileNames.parent}</option></select></div><div class="lina-panel"><img src="${image("pensando")}" alt="Lina"><div><b>${T("Seu mapa de compreensão", "Your learning map")}</b><p class="tiny">${T("Pré e pós avaliação por conceito. Revise o que ainda não ficou claro.", "Before/after checks by concept. Review what is not clear yet.")}</p></div></div><div class="badge-list" style="margin-top:15px">${lessons.map((l) => `<span class="concept-badge ${state.post[l.id] >= 68 || state.voiceLearning.metrics[l.id]?.status === "understood" ? "good" : l.id in state.post || l.id in state.voiceLearning.metrics ? "review" : ""}">${l[app.lang].title} ${state.post[l.id] >= 68 || state.voiceLearning.metrics[l.id]?.status === "understood" ? "✓" : l.id in state.post || l.id in state.voiceLearning.metrics ? "↺" : "·"}</span>`).join("")}</div>${state.voiceTranscript ? `<div class="result"><b>${T("Última fala transcrita", "Latest transcribed speech")}</b><p>${esc(state.voiceTranscript)}</p><button class="btn light" data-action="use-transcript">${T("Usar como resposta da lição", "Use as lesson answer")}</button></div>` : ""}${learningMetrics()}<div class="tiny" style="margin-top:12px">${T("Avaliação automática demonstrativa por critérios de conceito e risco; confirme o resultado com pessoas.", "Demo automated assessment using concept and risk criteria; validate results with people.")}</div></div><div class="surface" style="margin-top:16px"><h3>${T("Diversificar muda o risco", "Diversification changes risk")}</h3><p>${T("Guardar tudo em uma moeda ou ativo concentra o resultado. Dividir pode reduzir a exposição a uma única queda, mas também pode perder valor.", "Holding everything in one currency or asset concentrates the outcome. Splitting can reduce exposure to a single drop, yet losses remain possible.")}</p><div class="flow-steps"><div class="flow-step"><b>100% BRL</b><small>${T("Risco concentrado no real", "Concentrated BRL risk")}</small></div><div class="flow-step"><b>100% USD</b><small>${T("Risco concentrado no dólar", "Concentrated USD risk")}</small></div><div class="flow-step"><b>50/50</b><small>${T("Risco distribuído, não eliminado", "Risk spread, not removed")}</small></div></div></div></div></div>`;
   }
 
   function onClick(el) {
     const action = el.dataset.action;
+    if (action === "open-lina" || action === "open-lina-voice") {
+      state.widgetOpen = true;
+      if (!state.chatStarted) initChat();
+      redraw();
+      if (action === "open-lina-voice") startVapi();
+      else setTimeout(() => $("#chat-input")?.focus(), 0);
+      return;
+    }
+    if (action === "close-lina") { state.widgetOpen = false; redraw(); return; }
+    if (action?.startsWith("mode-")) { state.mode = action.slice(5); shell(); return; }
+    if (action === "send-chat") { sendChatMessage($("#chat-input")?.value || state.chatInput); return; }
+    if (action === "dictate-chat") {
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Recognition) { toast(T("Ditado indisponível neste navegador. Digite sua mensagem.", "Dictation unavailable. Type your message.")); return; }
+      const recognition = new Recognition();
+      recognition.lang = app.lang === "pt" ? "pt-BR" : "en-US";
+      recognition.interimResults = false;
+      recognition.onresult = event => sendChatMessage(event.results[0][0].transcript);
+      recognition.onerror = () => toast(T("Não consegui transcrever. Digite sua mensagem.", "Could not transcribe. Type your message."));
+      recognition.start(); return;
+    }
+    if (action === "open-quiz") { state.quizOpen = true; shell(); return; }
+    if (action === "check-quiz") {
+      state.quizResult = concepts.filter(c => state.quizAnswers[c] === "a").length;
+      shell(); return;
+    }
+    if (action === "focus-chat") { state.widgetOpen = true; if (!state.chatStarted) initChat(); redraw(); setTimeout(() => $("#chat-input")?.focus(), 0); return; }
     if (el.dataset.lesson !== void 0) {
       state.lesson = Number(el.dataset.lesson);
       state.eduStage = state.post[lessons[state.lesson].id] !== void 0 ? "learn" : state.pre[lessons[state.lesson].id] !== void 0 ? "learn" : "pre";
@@ -229,14 +380,22 @@ export function createEducationPage({ app, $, T, image, heading, esc, toast, she
   }
 
   function onChange(e) {
+    if (e.target.name?.startsWith("quiz-")) { state.quizAnswers[e.target.name.slice(5)] = e.target.value; return; }
     if (e.target.id === "profile") {
       state.profile = e.target.value;
+      state.detectedProfile = null;
       shell();
     }
   }
 
+  document.addEventListener("input", e => { if (e.target.id === "chat-input") state.chatInput = e.target.value; });
+  document.addEventListener("keydown", e => {
+    if (e.target.id !== "chat-input" || e.key !== "Enter" || e.shiftKey) return;
+    e.preventDefault(); sendChatMessage(e.target.value);
+  });
+
   function completedLessons() {
-    return (new Set([...Object.keys(state.post), ...Object.keys(state.voiceLearning.metrics)])).size;
+    return (new Set([...Object.keys(state.post), ...Object.keys(state.voiceLearning.metrics), ...concepts.filter(c => state.conceptProgress[c] === "understood")])).size;
   }
-  return { render, onClick, onChange, completedLessons };
+  return { render, renderWidget, onClick, onChange, completedLessons };
 }

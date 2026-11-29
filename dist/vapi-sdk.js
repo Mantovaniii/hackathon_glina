@@ -13534,7 +13534,7 @@ var require_vapi = __commonJS({
 
 // src/vapi-entry.js
 var import_web = __toESM(require_vapi(), 1);
-var export_default = import_web.default;
+var vapi_entry_default = import_web.default.default ?? import_web.default;
 export {
-  export_default as default
+  vapi_entry_default as default
 };

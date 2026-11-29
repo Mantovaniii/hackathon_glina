@@ -1,0 +1,59 @@
+<Rive version="1" kind="fragment">
+  <Artboard defaultStateMachineId="0:7" styleId="0:5" width="632" height="950" name="Lina" id="0:2">
+    <LayoutComponentStyle name="Lina artboard style" id="0:5"/>
+    <Image x="316" y="475" assetId="0:60" name="Lina idle artwork" id="0:20"/>
+    <Image x="316" y="475" assetId="0:61" opacity="0" name="Lina pointing artwork" id="0:21"/>
+    <StateMachine name="Lina guide" id="0:7">
+      <StateMachineLayer name="Pose" id="0:8">
+        <AnyState x="80" y="-120"/>
+        <ExitState x="800" y="-120"/>
+        <EntryState x="0" y="0"><StateTransition stateToId="0:10"/></EntryState>
+        <AnimationState x="180" y="0" animationId="0:30" id="0:10">
+          <StateTransition stateToId="0:11" duration="160" enableEarlyExit="true">
+            <TransitionViewModelCondition>
+              <TransitionPropertyViewModelComparator><BindablePropertyBoolean><DataBindContext sourcePathIds="0:50-0:52" propertyKey="634"/></BindablePropertyBoolean></TransitionPropertyViewModelComparator>
+              <TransitionValueBooleanComparator value="true"/>
+            </TransitionViewModelCondition>
+          </StateTransition>
+        </AnimationState>
+        <AnimationState x="400" y="0" animationId="0:31" id="0:11">
+          <StateTransition stateToId="0:12" duration="160" enableEarlyExit="true">
+            <TransitionViewModelCondition>
+              <TransitionPropertyViewModelComparator><BindablePropertyBoolean><DataBindContext sourcePathIds="0:50-0:52" propertyKey="634"/></BindablePropertyBoolean></TransitionPropertyViewModelComparator>
+              <TransitionValueBooleanComparator value="false"/>
+            </TransitionViewModelCondition>
+          </StateTransition>
+        </AnimationState>
+        <AnimationState x="620" y="0" animationId="0:32" id="0:12">
+          <StateTransition stateToId="0:10" enableExitTime="true" exitTimeIsPercetange="true" exitTime="100"/>
+          <StateTransition stateToId="0:11" duration="100" enableEarlyExit="true">
+            <TransitionViewModelCondition>
+              <TransitionPropertyViewModelComparator><BindablePropertyBoolean><DataBindContext sourcePathIds="0:50-0:52" propertyKey="634"/></BindablePropertyBoolean></TransitionPropertyViewModelComparator>
+              <TransitionValueBooleanComparator value="true"/>
+            </TransitionViewModelCondition>
+          </StateTransition>
+        </AnimationState>
+      </StateMachineLayer>
+    </StateMachine>
+    <LinearAnimation duration="1" name="Idle" id="0:30">
+      <KeyedObject objectId="0:20"><KeyedProperty propertyKey="18"><KeyFrameDouble value="1"/></KeyedProperty></KeyedObject>
+      <KeyedObject objectId="0:21"><KeyedProperty propertyKey="18"><KeyFrameDouble value="0"/></KeyedProperty></KeyedObject>
+    </LinearAnimation>
+    <LinearAnimation duration="1" name="Pointing" id="0:31">
+      <KeyedObject objectId="0:20"><KeyedProperty propertyKey="18"><KeyFrameDouble value="0"/></KeyedProperty></KeyedObject>
+      <KeyedObject objectId="0:21"><KeyedProperty propertyKey="18"><KeyFrameDouble value="1"/></KeyedProperty></KeyedObject>
+    </LinearAnimation>
+    <LinearAnimation duration="12" name="Returning to idle" id="0:32">
+      <KeyedObject objectId="0:20"><KeyedProperty propertyKey="18"><KeyFrameDouble value="1"/></KeyedProperty></KeyedObject>
+      <KeyedObject objectId="0:21"><KeyedProperty propertyKey="18"><KeyFrameDouble value="0"/></KeyedProperty></KeyedObject>
+    </LinearAnimation>
+  </Artboard>
+  <ViewModel defaultInstanceId="0:51" name="Lina pose" id="0:50">
+    <ViewModelPropertyBoolean name="pointing" id="0:52"/>
+    <ViewModelInstance exports="true" name="Default" id="0:51">
+      <ViewModelInstanceBoolean propertyValue="false" viewModelPropertyId="0:52"/>
+    </ViewModelInstance>
+  </ViewModel>
+  <ImageAsset file="../dist/assets/lina-ola.webp" name="Lina welcome" id="0:60"/>
+  <ImageAsset file="../dist/assets/lina-explicando.webp" name="Lina explaining" id="0:61"/>
+</Rive>
