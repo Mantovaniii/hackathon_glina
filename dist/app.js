@@ -134,6 +134,7 @@ document.addEventListener("click", (e) => {
   screens[state.page].onClick?.(el);
 });
 
+document.addEventListener("input", (e) => screens[state.page].onInput?.(e));
 document.addEventListener("change", (e) => screens[state.page].onChange?.(e));
 
 document.addEventListener("submit", (e) => screens[state.page].onSubmit?.(e));
