@@ -16,3 +16,20 @@ test('identifica risco e diversificação sem promessa',()=>{
 test('avalia inglês com os mesmos limites',()=>{
   assert.equal(evaluateConcept('cota','A share is part of a fund but it does not guarantee a return.','en').status,'understood');
 });
+
+import { quizBank, quizProgress } from '../dist/learning.js';
+
+test('domínio exige dois acertos distintos em cada conceito', () => {
+  const answers = {};
+  for (const [id, questions] of Object.entries(quizBank)) {
+    assert.equal(questions.length, 2);
+    for (const q of questions) {
+      assert.equal(q.options.pt.length, 4);
+      assert.equal(q.options.en.length, 4);
+    }
+    answers[id] = [questions[0].correct];
+  }
+  assert.deepEqual(quizProgress(answers), { quizScore: 5, mastered: 0, quizCompleted: false });
+  for (const [id, questions] of Object.entries(quizBank)) answers[id][1] = questions[1].correct;
+  assert.deepEqual(quizProgress(answers), { quizScore: 10, mastered: 5, quizCompleted: true });
+});
