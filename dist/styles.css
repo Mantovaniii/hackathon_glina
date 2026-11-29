@@ -5,3 +5,30 @@ body{font-size:16px}.nav-symbol{display:grid;place-items:center;width:27px;heigh
 .source-link{border:0;background:transparent;color:#356e70;font:600 12px monospace;text-decoration:underline;padding:0 3px}.source-link:hover{color:#b5613f}.data-table tr:target{background:#fff0e7}
 .timeline{list-style:none;padding:0;margin:0;border-left:2px solid #bfd2c5}.timeline li{display:flex;flex-direction:column;align-items:start;gap:5px;padding:0 0 20px 20px;position:relative}.timeline li:before{content:'';position:absolute;left:-7px;top:3px;width:11px;height:11px;border-radius:50%;background:var(--orange)}.timeline li small{color:var(--mid)}.timeline li b{font-size:16px}
 .voice-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:15px 0 10px}
+
+/* Profile controls and fictional journeys */
+:where(button,select,input,textarea,summary,a):focus-visible { outline:3px solid #116e72; outline-offset:3px; }
+.shell-select { display:grid; gap:.15rem; font-size:.72rem; }
+.shell-select select { max-width:12rem; padding:.35rem; border:1px solid var(--line); border-radius:6px; background:white; color:inherit; }
+.journey { margin-block:1rem; overflow-wrap:anywhere; }
+.journey form { margin-block:1rem; }
+.journey progress { width:100%; accent-color:var(--orange); }
+.journey dt { font-weight:700; margin-top:.7rem; }
+.journey dd { margin-inline-start:0; }
+.allocation { display:flex; gap:.7rem; align-items:center; margin-block:.45rem; }
+.allocation meter { flex:1; }
+summary { cursor:pointer; }
+@media(max-width:700px) {
+  .crumb { display:none; }
+  .topbar { height:auto; min-height:62px; padding:.4rem .65rem; }
+  .top-actions { flex-wrap:wrap; width:100%; justify-content:space-between; }
+  .shell-select select { max-width:9rem; }
+  .mobile-nav { justify-content:flex-start; overflow-x:auto; gap:.3rem; }
+  .mobile-nav button { flex:1 0 55px; }
+  .mobile-profiles summary { padding:.6rem; }
+  .mobile-profiles[open] > div { position:fixed; bottom:65px; left:8px; padding:.8rem; background:white; border:1px solid var(--line); border-radius:8px; }
+  .journey .button-row { flex-wrap:wrap; }
+}
+
+.scenario-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; margin-block:.75rem; }
+.scenario-pair .metric { min-width:0; overflow-wrap:anywhere; }

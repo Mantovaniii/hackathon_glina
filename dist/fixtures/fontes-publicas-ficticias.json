@@ -1,0 +1,23 @@
+{
+  "label": "FICTÍCIO / FICTIONAL",
+  "records": [
+    {
+      "id": "FIC-PEP-01",
+      "type": "pep",
+      "alias": "CM",
+      "match": "homonym"
+    },
+    {
+      "id": "FIC-MEDIA-02",
+      "type": "media",
+      "alias": "CM",
+      "match": "origin_unclear"
+    },
+    {
+      "id": "FIC-SAN-03",
+      "type": "sanctions",
+      "alias": "ZZ",
+      "match": "homonym"
+    }
+  ]
+}
