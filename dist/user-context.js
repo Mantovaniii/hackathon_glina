@@ -1,4 +1,10 @@
 export const contextKey = 'damlu-user-context-v1';
+export const uiPrefsKey = 'damlu-ui-prefs-v1';
+export const holderNames = Object.freeze({
+  ana: 'Ana Silva',
+  bruno: 'Bruno Costa',
+  clara: 'Clara Mendes'
+});
 const basic = ['home','education','simulation','onboarding','compliance'];
 const standard = ['home','simulation','pix','statement','token','trust','education','compliance'];
 const routes = {
@@ -53,4 +59,26 @@ export function recordMovement(events, ctx, operation) {
 }
 export function recentMovements(events,ctx) {
   return events.filter(e => ctx.role === 'investor' && e.investorRef === ctx.investorRef && e.tenantId === ctx.tenantId);
+}
+export function uiPrefs(input = {}) {
+  return Object.freeze({
+    theme: input?.theme === 'dark' ? 'dark' : 'light',
+    sidebarCollapsed: Boolean(input?.sidebarCollapsed)
+  });
+}
+export function readUiPrefs(...stores) {
+  for (const store of stores) {
+    try {
+      const parsed = JSON.parse(store.getItem(uiPrefsKey));
+      if (parsed && typeof parsed === 'object') return uiPrefs(parsed);
+    } catch {}
+  }
+  return uiPrefs();
+}
+export function saveUiPrefs(prefs, ...stores) {
+  const normalized = uiPrefs(prefs);
+  for (const store of stores) {
+    try { store.setItem(uiPrefsKey, JSON.stringify(normalized)); return true; } catch {}
+  }
+  return false;
 }

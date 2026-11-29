@@ -15,7 +15,7 @@ export function simulate(amountBRL, quoteCents = 500) {
   return { inputBRL: inputCents / 100, quoteBRL: quoteCents / 100, effectiveQuoteBRL: effectiveQuoteCents / 100, iofBRL: iofCents / 100, afterIofBRL: afterIofCents / 100, usdBeforeFee: usdBeforeFeeCents / 100, feeUSD: FEE_SCHEDULE.structureFeeUSDCents / 100, usdForShares: usdForSharesCents / 100, sharePriceUSD: FEE_SCHEDULE.sharePriceUSDCents / 100, shares, residualUSD: residualUSDCents / 100, fictional: true, feeScheduleVersion: FEE_SCHEDULE.version };
 }
 
-const PROFILES = { ana: { name: 'Ana', startShares: 160, seed: 0 }, bruno: { name: 'Bruno', startShares: 260, seed: 1 }, clara: { name: 'Clara', startShares: 90, seed: 2 } };
+const PROFILES = { ana: { name: 'Ana Silva', startShares: 160, seed: 0 }, bruno: { name: 'Bruno Costa', startShares: 260, seed: 1 }, clara: { name: 'Clara Mendes', startShares: 90, seed: 2 } };
 const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(2025, 11 + i, 1)); return d.toISOString().slice(0, 7); });
 const money = (shares, price, fx) => shares * price * fx / 100;
 

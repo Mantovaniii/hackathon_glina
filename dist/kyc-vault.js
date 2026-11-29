@@ -8,9 +8,9 @@ function digit(prefix) {
 }
 function syntheticCpf(base) { const first=base+digit(base); return first+digit(first); }
 export const fixtures = {
-  ana:{name:'Marina Silva',birth:'1998-04-12',cpf:syntheticCpf('000000101'),cep:'00000-101',country:'BR',source:'salary',alias:'MS'},
-  bruno:{name:'Roberto Costa',birth:'1965-08-10',cpf:syntheticCpf('000000102'),cep:'00000-102',country:'BR',source:'savings',alias:'RC'},
-  clara:{name:'Carlos Mendes',birth:'1970-03-10',cpf:syntheticCpf('000000103'),cep:'00000-103',country:'BR',source:'business',alias:'CM'}
+  ana:{name:'Ana Silva',birth:'1998-04-12',cpf:syntheticCpf('000000101'),cep:'00000-101',country:'BR',source:'salary',alias:'AS'},
+  bruno:{name:'Bruno Costa',birth:'1965-08-10',cpf:syntheticCpf('000000102'),cep:'00000-102',country:'BR',source:'savings',alias:'BC'},
+  clara:{name:'Clara Mendes',birth:'1970-03-10',cpf:syntheticCpf('000000103'),cep:'00000-103',country:'BR',source:'business',alias:'CM'}
 };
 export const docTypes=['registration','address','funds'];
 export function validateIdentity(data,today='2026-11-29') {

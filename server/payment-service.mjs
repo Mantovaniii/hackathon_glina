@@ -1,14 +1,24 @@
 import {createHash,createHmac,randomBytes,randomUUID,randomInt,timingSafeEqual,webcrypto} from 'node:crypto';
 import {mkdir,readFile,rename,writeFile} from 'node:fs/promises';
 import {dirname} from 'node:path';
-import {simulate} from '../dist/domain.js';
+import {simulate,makeStatements,answerStatement} from '../dist/domain.js';
+import {userContext} from '../dist/user-context.js';
+import {getAuthorizedPortfolioView,askAuthorizedPortfolio} from '../dist/advisor-portal.js';
+import {fixtures,createCase,uploadDocument,confirmDocument,submitCase,vaultView,askVault,reviewCase} from '../dist/kyc-vault.js';
 
 const sha=value=>createHash('sha256').update(value).digest('hex');
-const fresh=()=>({challenges:{},sessions:{},orders:{},orderKeys:{},events:{},chainOps:{},redemptionIntents:{},redemptions:{},audit:[]});
+const fresh=()=>({challenges:{},sessions:{},orders:{},orderKeys:{},events:{},chainOps:{},redemptionIntents:{},redemptions:{},kycCases:{},kycDecisions:{},allowlist:{},audit:[]});
 const httpError=(status,message)=>Object.assign(new Error(message),{status});
 const nowIso=()=>new Date().toISOString();
 const isSafeEventId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(value)&&!['__proto__','constructor','prototype'].includes(value);
 const log=(db,type,ref,detail={})=>db.audit.push({at:nowIso(),type,ref,...detail});
+const inferInvestorRef=email=>{
+  const local=String(email||'').split('@')[0]?.toLowerCase()||'';
+  if(local.startsWith('bruno')||local.startsWith('roberto'))return 'bruno';
+  if(local.startsWith('clara')||local.startsWith('carlos'))return 'clara';
+  return 'ana';
+};
+const statementsLedger=makeStatements();
 
 export class JsonStore {
   constructor(path){this.path=path;this.queue=Promise.resolve()}
@@ -26,15 +36,16 @@ export class JsonStore {
 }
 
 export class PaymentService {
-  constructor({file,webhookSecret,clock=()=>Date.now()}){
+  constructor({file,webhookSecret,clock=()=>Date.now(),requireKyc=false}){
     if(!webhookSecret||webhookSecret.length<24)throw new Error('PIX_WEBHOOK_SECRET must have at least 24 characters');
-    this.store=new JsonStore(file);this.secret=webhookSecret;this.clock=clock;
+    this.store=new JsonStore(file);this.secret=webhookSecret;this.clock=clock;this.requireKyc=Boolean(requireKyc);
   }
-  async startLogin(email){
+  async startLogin(email,investorHint){
     const value=String(email||'').trim().toLowerCase();
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)||value.length>180)throw httpError(422,'Informe um e-mail fictício válido.');
+    const investorRef=['ana','bruno','clara'].includes(investorHint)?investorHint:inferInvestorRef(value);
     const challengeId=randomUUID(),code=String(randomInt(100000,1000000));
-    await this.store.transact(db=>{db.challenges[challengeId]={email:value,codeHash:sha(code),expiresAt:this.clock()+5*60_000,startedAt:this.clock(),used:false};return null});
+    await this.store.transact(db=>{db.challenges[challengeId]={email:value,investorRef,codeHash:sha(code),expiresAt:this.clock()+5*60_000,startedAt:this.clock(),used:false};return null});
     return {challengeId,demoCode:code,expiresInSeconds:300};
   }
   async verifyLogin(challengeId,code,publicKey){
@@ -44,28 +55,158 @@ export class PaymentService {
       const challenge=db.challenges[challengeId];
       if(!challenge||challenge.used||challenge.expiresAt<this.clock()||sha(String(code||''))!==challenge.codeHash)throw httpError(401,'Código fictício inválido ou vencido.');
       challenge.used=true;
+      const investorRef=challenge.investorRef||inferInvestorRef(challenge.email);
+      const ctx=userContext({personaId:'standard',investorRef});
       const token=randomBytes(32).toString('base64url');
       const walletId='demo:'+sha(JSON.stringify({x:publicKey.x,y:publicKey.y})).slice(0,24);
-      db.sessions[sha(token)]={email:challenge.email,walletId,publicKey,journeyStartedAt:new Date(challenge.startedAt).toISOString(),createdAt:nowIso()};
-      log(db,'demo_login',walletId);
-      return {token,profile:{email:challenge.email,walletId}};
+      const kycCase=db.kycCases[investorRef]||null;
+      const allowlist=db.allowlist[investorRef]||null;
+      db.sessions[sha(token)]={email:challenge.email,walletId,publicKey,personaId:ctx.personaId,role:'investor',actorId:investorRef,tenantId:ctx.tenantId,investorRef,walletAddress:ctx.walletAddress,journeyStartedAt:new Date(challenge.startedAt).toISOString(),createdAt:nowIso()};
+      log(db,'demo_login',walletId,{investorRef,tenantId:ctx.tenantId});
+      return {token,profile:{email:challenge.email,walletId,investorRef,role:'investor',tenantId:ctx.tenantId,walletAddress:ctx.walletAddress,kycStatus:kycCase?.status||'not_started',allowlist}};
+    });
+  }
+  async createActorSession(input={},existingToken=''){
+    const base=userContext(input);
+    const actorId=base.role==='adviser'&&input?.actorId==='adv-paulo'?'adv-paulo':base.actorId;
+    const tenantId=input?.tenantId==='tenant-rj'?'tenant-rj':base.tenantId;
+    return this.store.transact(db=>{
+      const prev=existingToken?db.sessions[sha(existingToken)]:null;
+      const token=randomBytes(32).toString('base64url');
+      const kycCase=tenantId==='tenant-sp'?db.kycCases[base.investorRef]||null:null;
+      const allowlist=tenantId==='tenant-sp'?db.allowlist[base.investorRef]||null:null;
+      const session={
+        email:prev?.email&&base.role==='investor'&&prev.investorRef===base.investorRef?prev.email:`${base.investorRef}@example.test`,
+        walletId:prev?.walletId&&base.role==='investor'&&prev.investorRef===base.investorRef?prev.walletId:null,
+        publicKey:prev?.publicKey&&base.role==='investor'&&prev.investorRef===base.investorRef?prev.publicKey:null,
+        personaId:base.personaId,role:base.role,actorId,tenantId,investorRef:base.investorRef,walletAddress:base.walletAddress,
+        lang:base.lang,journeyStartedAt:prev?.journeyStartedAt||nowIso(),createdAt:nowIso()
+      };
+      db.sessions[sha(token)]=session;
+      log(db,'actor_session',actorId,{role:session.role,tenantId});
+      return {token,profile:{email:session.email,walletId:session.walletId,personaId:session.personaId,role:session.role,actorId:session.actorId,tenantId:session.tenantId,investorRef:session.investorRef,walletAddress:session.walletAddress,kycStatus:kycCase?.status||'not_started',allowlist}};
     });
   }
   async session(token){const db=await this.store.read();return db.sessions[sha(token||'')]||null}
-  async createOrder(session,amountBRL,idempotencyKey){
+  async sessionProfile(session){
     if(!session)throw httpError(401,'Entre na demonstração.');
+    const db=await this.store.read();
+    const kycCase=session.tenantId==='tenant-sp'?db.kycCases[session.investorRef]||null:null;
+    const allowlist=session.tenantId==='tenant-sp'?db.allowlist[session.investorRef]||null:null;
+    return {email:session.email,walletId:session.walletId||null,personaId:session.personaId||'standard',role:session.role||'investor',actorId:session.actorId||session.investorRef||'ana',tenantId:session.tenantId||'tenant-sp',investorRef:session.investorRef||'ana',walletAddress:session.walletAddress||null,kycStatus:kycCase?.status||'not_started',allowlist};
+  }
+  async getAuthorizedStatement(session,targetInvestorRef){
+    if(!session)throw httpError(401,'Entre na demonstração.');
+    const role=session.role||'investor',tenantId=session.tenantId||'tenant-sp';
+    if(role==='investor'){
+      if(tenantId!=='tenant-sp'||session.investorRef!==targetInvestorRef||!statementsLedger[targetInvestorRef])throw httpError(404,'Recurso fora do escopo.');
+      const db=await this.store.read();
+      return {investorRef:targetInvestorRef,rows:structuredClone(statementsLedger[targetInvestorRef]),allowlist:db.allowlist[targetInvestorRef]||null};
+    }
+    if(session.personaId==='institutional'&&role==='adviser'){
+      const view=getAuthorizedPortfolioView(session,targetInvestorRef);
+      if(view.status!=='ok')throw httpError(404,'Recurso fora do escopo.');
+      return {investorRef:targetInvestorRef,rows:structuredClone(statementsLedger[targetInvestorRef])};
+    }
+    throw httpError(404,'Recurso fora do escopo.');
+  }
+  async getAuthorizedPortfolio(session,targetInvestorRef){
+    if(!session)throw httpError(401,'Entre na demonstração.');
+    const view=getAuthorizedPortfolioView(session,targetInvestorRef);
+    if(view.status!=='ok')throw httpError(404,'Recurso fora do escopo.');
+    return view;
+  }
+  async queryAuthorizedPortfolio(session,question,locale){
+    if(!session)throw httpError(401,'Entre na demonstração.');
+    const view=getAuthorizedPortfolioView(session);
+    if(view.status!=='ok')throw httpError(404,'Recurso fora do escopo.');
+    const result=askAuthorizedPortfolio(session,question,locale||session.lang||'pt');
+    if(result.status==='forbidden')throw httpError(404,'Recurso fora do escopo.');
+    return result;
+  }
+  async submitKycDossier(session,targetInvestorRef,{identity,documents}={}){
+    if(!session)throw httpError(401,'Entre na demonstração.');
+    const actor={...session,role:session.role||'investor',actorId:session.actorId||session.investorRef,tenantId:session.tenantId||'tenant-sp'};
+    if(actor.role!=='investor'||actor.tenantId!=='tenant-sp'||actor.investorRef!==targetInvestorRef||!Object.hasOwn(fixtures,targetInvestorRef))throw httpError(404,'Recurso fora do escopo.');
+    return this.store.transact(db=>{
+      let current=db.kycCases[targetInvestorRef]||createCase(targetInvestorRef);
+      if(!['not_started','needs_documents'].includes(current.status))throw httpError(409,'Caso KYC já aguarda revisão ou foi encerrado.');
+      const types=current.status==='needs_documents'?[current.requested]:['registration','address','funds'];
+      try{
+        for(const type of types){
+          const doc=documents?.[type];
+          if(!doc)throw new Error('missing_doc');
+          current=uploadDocument(actor,current,type,{extension:doc.extension||'pdf',mime:doc.mime||'application/pdf',size:Number(doc.size||24000),quality:doc.quality||'clear'});
+          current=confirmDocument(actor,current,type,doc.value);
+        }
+        current=submitCase(actor,current,identity);
+      }catch{throw httpError(422,'Dados ou documentos KYC inválidos para submissão.')}
+      db.kycCases[targetInvestorRef]=current;
+      db.allowlist[targetInvestorRef]={walletAddress:current.walletAddress,approved:false,jurisdictionCode:current.jurisdictionCode,kycStatus:current.status,caseId:current.id,decisionId:null,updatedAt:nowIso()};
+      log(db,'kyc_submitted',current.id,{investorRef:targetInvestorRef,revision:current.revision});
+      return {kycCase:structuredClone(current),allowlist:structuredClone(db.allowlist[targetInvestorRef])};
+    });
+  }
+  async listKycQueue(session){
+    if(!session)throw httpError(401,'Entre na demonstração.');
+    if(session.personaId!=='institutional'||session.role!=='analyst'||session.tenantId!=='tenant-sp')throw httpError(404,'Recurso fora do escopo.');
+    const db=await this.store.read();
+    const cases=Object.values(db.kycCases).filter(c=>vaultView(session,c).status==='ok').map(c=>({kycCase:structuredClone(c),view:vaultView(session,c)}));
+    return {cases};
+  }
+  async queryKycVault(session,targetInvestorRef,question,locale){
+    if(!session)throw httpError(401,'Entre na demonstração.');
+    const db=await this.store.read();
+    const c=db.kycCases[targetInvestorRef];
+    const res=askVault(session,c,question,locale||session.lang||'pt');
+    if(res.status==='forbidden')throw httpError(404,'Recurso fora do escopo.');
+    return res;
+  }
+  async reviewKycDossier(session,targetInvestorRef,{status,reason,documentType,expectedRevision,decisionId}={}){
+    if(!session)throw httpError(401,'Entre na demonstração.');
+    return this.store.transact(db=>{
+      if(decisionId&&isSafeEventId(decisionId)&&db.kycDecisions[decisionId]){
+        const prior=db.kycDecisions[decisionId];
+        if(prior.investorRef!==targetInvestorRef)throw httpError(409,'Identificador de decisão já utilizado em outro caso.');
+        return {kycCase:structuredClone(db.kycCases[targetInvestorRef]),allowlist:structuredClone(db.allowlist[targetInvestorRef]),duplicate:true};
+      }
+      const current=db.kycCases[targetInvestorRef];
+      const check=vaultView(session,current);
+      if(check.status!=='ok')throw httpError(404,'Recurso fora do escopo.');
+      if(current.status!=='pending_review'||Number(expectedRevision)!==current.revision)throw httpError(409,'Versão ou estado do caso KYC divergente.');
+      let reviewed;
+      try{
+        reviewed=reviewCase(session,current,{status,reason,documentType,expectedRevision:Number(expectedRevision)},new Date(this.clock()).toISOString());
+      }catch{throw httpError(422,'Decisão KYC inválida: verifique justificativa e pendências documentais.')}
+      const finalDecisionId=decisionId&&isSafeEventId(decisionId)?decisionId:reviewed.audit.at(-1).id;
+      const allowlist={...reviewed.eligibility,kycStatus:reviewed.status,caseId:reviewed.id,decisionId:finalDecisionId,updatedAt:nowIso()};
+      db.kycCases[targetInvestorRef]=reviewed;
+      db.allowlist[targetInvestorRef]=allowlist;
+      db.kycDecisions[finalDecisionId]={investorRef:targetInvestorRef,status:reviewed.status,at:allowlist.updatedAt};
+      log(db,'kyc_reviewed',reviewed.id,{decisionId:finalDecisionId,status:reviewed.status,actorId:session.actorId,approved:allowlist.approved});
+      return {kycCase:structuredClone(reviewed),allowlist:structuredClone(allowlist),duplicate:false};
+    });
+  }
+  async createOrder(session,amountBRL,idempotencyKey,options={}){
+    if(!session)throw httpError(401,'Entre na demonstração.');
+    if((session.role||'investor')!=='investor'||!session.walletId)throw httpError(403,'Apenas titulares autenticados com credencial local podem criar ordens Pix.');
     if(!idempotencyKey||String(idempotencyKey).length>120)throw httpError(400,'Idempotency-Key obrigatório.');
     const amount=Number(amountBRL);
     if(!Number.isFinite(amount)||amount<100||amount>100000)throw httpError(422,'Aporte fictício deve ficar entre R$ 100 e R$ 100.000.');
     let calculation;try{calculation=simulate(amount,500)}catch{throw httpError(422,'Valor insuficiente para a simulação.')}
     if(calculation.shares<1)throw httpError(422,'O valor não compra uma cota inteira.');
+    const investorRef=session.investorRef||'ana',tenantId=session.tenantId||'tenant-sp';
     const key=`${session.walletId}:${idempotencyKey}`,bodyHash=sha(String(Math.round(amount*100)));
     return this.store.transact(db=>{
+      const kycCase=db.kycCases[investorRef]||null;
+      const allowlist=db.allowlist[investorRef]||null;
+      const enforceKyc=this.requireKyc||Boolean(options?.requireKyc)||Boolean(kycCase)||Boolean(allowlist);
+      if(enforceKyc&&allowlist?.approved!==true)throw httpError(403,'Elegibilidade KYC pendente ou não aprovada na Ponte 1 para esta carteira.');
       const prior=db.orderKeys[key];
       if(prior){if(prior.bodyHash!==bodyHash)throw httpError(409,'Chave de idempotência usada para outro valor.');return db.orders[prior.orderId]}
       const id=randomUUID();const createdAt=new Date(this.clock()).toISOString();
-      const order={id,journeyStartedAt:session.journeyStartedAt||createdAt,txid:'DEMO-'+id.slice(0,8).toUpperCase(),walletId:session.walletId,amountCents:Math.round(amount*100),currency:'BRL',simulation:calculation,shares:calculation.shares,status:'PENDING',createdAt,expiresAt:new Date(this.clock()+5*60_000).toISOString(),paymentId:null,transactionId:null,receipt:null,timeline:[{at:createdAt,state:'PENDING'}]};
-      db.orders[id]=order;db.orderKeys[key]={bodyHash,orderId:id};log(db,'order_created',id,{walletId:session.walletId});return order;
+      const order={id,journeyStartedAt:session.journeyStartedAt||createdAt,txid:'DEMO-'+id.slice(0,8).toUpperCase(),walletId:session.walletId,investorRef,tenantId,eligibility:allowlist?{...allowlist}:null,amountCents:Math.round(amount*100),currency:'BRL',simulation:calculation,shares:calculation.shares,status:'PENDING',createdAt,expiresAt:new Date(this.clock()+5*60_000).toISOString(),paymentId:null,transactionId:null,receipt:null,timeline:[{at:createdAt,state:'PENDING'}]};
+      db.orders[id]=order;db.orderKeys[key]={bodyHash,orderId:id};log(db,'order_created',id,{walletId:session.walletId,investorRef,decisionId:allowlist?.decisionId||null});return order;
     });
   }
   async listOrders(session){if(!session)throw httpError(401,'Entre na demonstração.');const db=await this.store.read();return Object.values(db.orders).filter(order=>order.walletId===session.walletId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,10)}
@@ -102,6 +243,8 @@ export class PaymentService {
   mint(db,order,networkAvailable=true){
     if(order.status==='RECEIPT_READY')return;
     if(!['PAYMENT_CONFIRMED','REQUIRES_REVIEW','MINT_PENDING','SUBMITTED','CONFIRMED'].includes(order.status))return;
+    const allowlist=order.investorRef?db.allowlist[order.investorRef]:null;
+    if((this.requireKyc||allowlist||db.kycCases[order.investorRef])&&allowlist?.approved!==true){this.transition(db,order,'REQUIRES_REVIEW');return}
     if(!db.chainOps[order.id]&&!networkAvailable){this.transition(db,order,'REQUIRES_REVIEW');return}
     if(order.status==='PAYMENT_CONFIRMED'||order.status==='REQUIRES_REVIEW')this.transition(db,order,'MINT_PENDING');
     if(!db.chainOps[order.id]){
@@ -112,7 +255,7 @@ export class PaymentService {
     const op=db.chainOps[order.id];
     order.transactionId=op.transactionId;
     if(order.status!=='CONFIRMED')this.transition(db,order,'CONFIRMED');
-    order.receipt={id:'REC-'+order.id.slice(0,8).toUpperCase(),paymentId:order.paymentId,amountCents:order.amountCents,currency:'BRL',shares:order.shares,network:'SIMULATED_LOCAL',transactionId:op.transactionId,walletId:order.walletId,confirmedAt:op.confirmedAt,elapsedSeconds:Math.round((this.clock()-Date.parse(order.journeyStartedAt||order.createdAt))/1000)};
+    order.receipt={id:'REC-'+order.id.slice(0,8).toUpperCase(),paymentId:order.paymentId,amountCents:order.amountCents,currency:'BRL',shares:order.shares,network:'SIMULATED_LOCAL',transactionId:op.transactionId,walletId:order.walletId,investorRef:order.investorRef||'ana',kycDecisionId:allowlist?.decisionId||null,confirmedAt:op.confirmedAt,elapsedSeconds:Math.round((this.clock()-Date.parse(order.journeyStartedAt||order.createdAt))/1000)};
     this.transition(db,order,'RECEIPT_READY');
   }
   async reconcile(session,id){

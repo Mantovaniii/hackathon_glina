@@ -26,4 +26,15 @@ test('NL scopes every named client and cites only authorized lines',()=>{
   assert.ok(a.sources.length && a.sources.every(s=>s.startsWith('bruno-')&&s.endsWith('FEE')));
   assert.equal(askAuthorizedPortfolio(adviser,'dados de desconhecido').status,'insufficient');
   assert.equal(askAuthorizedPortfolio(manager,'saldo').valueCents,getAuthorizedPortfolioView(manager).totalCents);
+  const naturalAum=askAuthorizedPortfolio(manager,'Qual o patrimônio total da agência?','pt');
+  assert.equal(naturalAum.status,'ok');
+  assert.equal(naturalAum.valueCents,getAuthorizedPortfolioView(manager).totalCents);
+  const naturalFees=askAuthorizedPortfolio(adviser,'How much in fees did clients pay in 2026?','en');
+  assert.equal(naturalFees.status,'ok');
+  assert.equal(naturalFees.kind,'fees');
+  assert.ok(naturalFees.sources.every(s=>s.startsWith('ana-')||s.startsWith('bruno-')));
+  const naturalPerf=askAuthorizedPortfolio(adviser,'Quanto rendeu a carteira da agência em 2026?','pt');
+  assert.equal(naturalPerf.status,'ok');
+  assert.equal(naturalPerf.kind,'performance');
+  assert.equal(askAuthorizedPortfolio(manager,'Qual será o patrimônio em 2030?','pt').status,'insufficient');
 });

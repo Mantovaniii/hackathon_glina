@@ -1,6 +1,6 @@
 import {fixtures,docTypes,createCase,validateIdentity,uploadDocument,confirmDocument,submitCase,vaultView,askVault,reviewCase} from './kyc-vault.js';
 
-export function kycJourney({T,esc,getContext,switchInvestor,project,render,storage}) {
+export function kycJourney({T,esc,getContext,switchInvestor,project,onSubmitted,onReviewed,render,storage}) {
   let cases={},step=0,started=0,answer=null,feedback='',selected=null;
   try {cases=JSON.parse(storage?.getItem('damlu-fictional-cases-v1'))||{};} catch {}
   const drafts={};
@@ -90,11 +90,11 @@ export function kycJourney({T,esc,getContext,switchInvestor,project,render,stora
         else if(action==='replace') save(uploadDocument(ctx,c,type,{extension:'pdf',mime:'application/pdf',size:24000}));
         else if(action==='back') step--;
         else if(action==='next') step++;
-        else if(action==='submit') save({...submitCase(ctx,c,d),elapsedSeconds:clock()});
+        else if(action==='submit') {const submitted={...submitCase(ctx,c,d),elapsedSeconds:clock()};save(submitted);onSubmitted?.(submitted,d);}
       } else {
         const c=Object.values(cases).find(c=>c.id===document.querySelector('#case-select')?.value);
         if(form.id==='vault-query') answer=askVault(ctx,c,data.question,ctx.lang);
-        else save(reviewCase(ctx,c,{...data,status:action,expectedRevision:Number(form.dataset.revision)}));
+        else {const reviewed=reviewCase(ctx,c,{...data,status:action,expectedRevision:Number(form.dataset.revision)});save(reviewed);onReviewed?.(reviewed,{...data,status:action,expectedRevision:c.revision});}
       }
     } catch {feedback=T('Confira formato, tamanho, campos confirmados e pendências antes de continuar. Decisões exigem justificativa.','Check format, size, confirmed fields and open issues. Decisions require a rationale.');}
     render();return true;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {userContext,pagesFor,canAccessPage,transitionContext,projectCase,readContext,saveContext,contextKey,recordMovement,recentMovements} from '../dist/user-context.js';
+import {userContext,pagesFor,canAccessPage,transitionContext,projectCase,readContext,saveContext,contextKey,recordMovement,recentMovements,uiPrefs,readUiPrefs,saveUiPrefs,holderNames} from '../dist/user-context.js';
 
 test('FICTÍCIO · four personas and institutional routes',()=>{
   const novice=userContext();
@@ -41,4 +41,14 @@ test('session movements scope, finality and deduplication',()=>{
   events=recordMovement(events,ctx,{id:'r',shares:3,status:'SETTLED'});
   assert.deepEqual(recentMovements(events,ctx).map(e=>e.type),['pix','redemption']);
   assert.deepEqual(recentMovements(events,userContext({investorRef:'bruno'})),[]);
+});
+test('UI preferences normalize theme and sidebar collapse state safely',()=>{
+  const cache=new Map(),store={getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)};
+  assert.deepEqual(readUiPrefs(store),{theme:'light',sidebarCollapsed:false});
+  const prefs=uiPrefs({theme:'dark',sidebarCollapsed:1,extra:'ignored'});
+  assert.ok(Object.isFrozen(prefs));
+  assert.deepEqual(prefs,{theme:'dark',sidebarCollapsed:true});
+  assert.ok(saveUiPrefs(prefs,null,store));
+  assert.deepEqual(readUiPrefs(null,store),prefs);
+  assert.deepEqual(Object.keys(holderNames),['ana','bruno','clara']);
 });
