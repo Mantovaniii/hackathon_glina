@@ -1,3 +1,4 @@
+import { installLinaPresence, linaPanel } from "./lina-presence.js";
 import { createEducationPage } from "./features/education.js";
 import { createStatementPage } from "./features/statement.js";
 import { createHomePage } from "./features/home.js";
@@ -28,6 +29,7 @@ const state = {
   page: location.hash.slice(1) || "home",
   lang: localStorage.getItem("damlu-lang") === "en" ? "en" : "pt"
 };
+installLinaPresence(() => state.lang);
 const T = (pt, en) => state.lang === "pt" ? pt : en;
 const fmt = (value, currency = "BRL") => new Intl.NumberFormat(state.lang === "pt" ? "pt-BR" : "en-US", { style: "currency", currency }).format(value);
 const nfmt = (n) => new Intl.NumberFormat(state.lang === "pt" ? "pt-BR" : "en-US").format(n);
@@ -83,11 +85,11 @@ function shell() {
     const p = pages.find((x) => x[0] === id);
     return `<button class="nav-btn ${active === id ? "active" : ""}" data-page="${id}"><span class="nav-symbol" aria-hidden="true">${p[3]}</span><span class="label">${navName(p)}</span></button>`;
   }).join("")}`).join("");
-  $("#app").innerHTML = `<div class="app-shell"><aside class="sidebar"><a href="#home" class="brand" data-page="home"><span class="brand-mark">d</span><span><span class="brand-name">damlu.</span><small>wealth, understood</small></span></a><nav aria-label="${T("Navegação principal", "Main navigation")}">${nav}</nav><div class="side-foot"><b>${T("Ambiente de aprendizagem", "Learning environment")}</b><br>${T("Dados fictícios e operações simuladas", "Fictional data and simulated operations")}</div></aside><main class="main"><header class="topbar"><div class="crumb">Damlu <span style="margin:0 8px">/</span> <strong>${navName(pages.find((p) => p[0] === active))}</strong></div><div class="top-actions"><div class="locale" role="group" aria-label="Language"><button data-lang="pt" class="${state.lang === "pt" ? "active" : ""}">PT</button><button data-lang="en" class="${state.lang === "en" ? "active" : ""}">EN</button></div><span class="avatar-mini" aria-hidden="true">D</span></div></header><div class="content">${screens[active].render()}<div class="footer-note">Damlu · ${T("Ambiente educativo com dados fictícios. Não é oferta nem recomendação de investimento.", "Educational environment with fictional data. Not an investment offer or advice.")}</div></div></main></div><nav class="mobile-nav" aria-label="${T("Navegação móvel", "Mobile navigation")}">${["home", "education", "simulation", "statement", "trust"].map((id) => {
+  $("#app").innerHTML = `<div class="app-shell"><aside class="sidebar"><a href="#home" class="brand" data-page="home"><span class="brand-mark">d</span><span><span class="brand-name">damlu.</span><small>wealth, understood</small></span></a><nav aria-label="${T("Navegação principal", "Main navigation")}">${nav}</nav><div class="side-foot"><b>${T("Ambiente de aprendizagem", "Learning environment")}</b><br>${T("Dados fictícios e operações simuladas", "Fictional data and simulated operations")}</div></aside><main class="main"><header class="topbar"><div class="crumb">Damlu <span style="margin:0 8px">/</span> <strong>${navName(pages.find((p) => p[0] === active))}</strong></div><div class="top-actions"><div class="locale" role="group" aria-label="Language"><button data-lang="pt" class="${state.lang === "pt" ? "active" : ""}">PT</button><button data-lang="en" class="${state.lang === "en" ? "active" : ""}">EN</button></div><span class="avatar-mini" aria-hidden="true">D</span></div></header><div class="content">${linaPanel}${screens[active].render()}<div class="footer-note">Damlu · ${T("Ambiente educativo com dados fictícios. Não é oferta nem recomendação de investimento.", "Educational environment with fictional data. Not an investment offer or advice.")}</div></div></main></div><nav class="mobile-nav" aria-label="${T("Navegação móvel", "Mobile navigation")}">${["home", "education", "simulation", "statement", "trust"].map((id) => {
     const p = pages.find((x) => x[0] === id);
     return `<button data-page="${id}" class="${id === active ? "active" : ""}"><b>${p[3]}</b>${navName(p)}</button>`;
   }).join("")}</nav>${education.renderWidget()}`;
-  if(active==="simulation")screens.simulation.afterRender();
+  screens[active].afterRender?.();
 }
 
 function navigate(page) {
